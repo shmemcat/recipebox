@@ -1,4 +1,4 @@
-import { Clock, FileWarning, UtensilsCrossed, X } from "lucide-react";
+import { Clock, FileWarning, Heart, UtensilsCrossed, X } from "lucide-react";
 import type { RecipeSummary } from "../types";
 import { formatDuration } from "../lib/format";
 import { cookbookAssetUrl } from "../lib/library";
@@ -6,12 +6,22 @@ import { cookbookAssetUrl } from "../lib/library";
 interface RecipeCardProps {
   recipe: RecipeSummary;
   tags: string[];
+  isFavorite: boolean;
+  onToggleFavorite: (id: string, title: string) => void;
   onSelect: (id: string) => void;
   onRemoveToTry: (id: string, title: string) => void;
   cacheBust?: string;
 }
 
-export function RecipeCard({ recipe, tags, onSelect, onRemoveToTry, cacheBust }: RecipeCardProps) {
+export function RecipeCard({
+  recipe,
+  tags,
+  isFavorite,
+  onToggleFavorite,
+  onSelect,
+  onRemoveToTry,
+  cacheBust
+}: RecipeCardProps) {
   const imageUrl = cookbookAssetUrl(recipe.image, cacheBust);
   const timeLabel = formatDuration(recipe.total_minutes);
   const hasHelloFresh = tags.includes("HelloFresh");
@@ -57,6 +67,35 @@ export function RecipeCard({ recipe, tags, onSelect, onRemoveToTry, cacheBust }:
             </span>
           </div>
         )}
+
+        <button
+          type="button"
+          title={isFavorite ? "Remove from Favorites" : "Add to Favorites"}
+          aria-label={isFavorite ? `Remove ${recipe.title} from Favorites` : `Add ${recipe.title} to Favorites`}
+          aria-pressed={isFavorite}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFavorite(recipe.id, recipe.title);
+          }}
+          className={`absolute top-3 left-3 flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-sm transition-all ${
+            isFavorite ? "opacity-100" : "opacity-80 hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+          }`}
+          style={
+            isFavorite
+              ? {
+                  backgroundColor: "color-mix(in srgb, var(--surface) 92%, transparent)",
+                  borderColor: "var(--favorite)",
+                  color: "var(--favorite)"
+                }
+              : {
+                  backgroundColor: "color-mix(in srgb, var(--surface) 84%, transparent)",
+                  borderColor: "var(--border-strong)",
+                  color: "var(--text-muted)"
+                }
+          }
+        >
+          <Heart className={`h-4 w-4 ${isFavorite ? "fill-current" : ""}`} />
+        </button>
 
         {recipe.has_warnings && (
           <span

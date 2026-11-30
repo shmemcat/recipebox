@@ -175,10 +175,11 @@ function main() {
   }
 
   const ignoreSet = new Set(["_cookbook", ...(config.ignore_folders || [])]);
+  const ignoreFilesSet = new Set(config.ignore_files || []);
   const extSet = new Set((config.supported_extensions || []).map((e) => e.toLowerCase()));
-  const diskFiles = walkFiles(args.root, args.root, ignoreSet, extSet).sort((a, b) =>
-    a.relPath.localeCompare(b.relPath)
-  );
+  const diskFiles = walkFiles(args.root, args.root, ignoreSet, extSet)
+    .filter((f) => !ignoreFilesSet.has(f.relPath))
+    .sort((a, b) => a.relPath.localeCompare(b.relPath));
 
   const seenSources = new Set();
   const newFiles = [];

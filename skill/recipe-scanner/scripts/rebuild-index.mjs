@@ -77,7 +77,8 @@ function main() {
         source_format: data.source_format || null,
         scanned_at: data.scanned_at || null,
         ingredient_names: collectIngredientNames(data.ingredients),
-        has_warnings: Array.isArray(data.handwriting_warnings) && data.handwriting_warnings.length > 0
+        has_warnings: Array.isArray(data.handwriting_warnings) && data.handwriting_warnings.length > 0,
+        favorite: Boolean(data.favorite)
       });
     } catch (err) {
       errors.push(`${file}: ${err.message}`);

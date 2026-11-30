@@ -22,10 +22,11 @@ function getInitialTheme(): "light" | "dark" {
 }
 
 const TO_TRY_STORAGE_KEY = "recipebox-to-try-overrides";
+const FAVORITES_STORAGE_KEY = "recipebox-favorite-overrides";
 
-function loadToTryOverrides(): Record<string, boolean> {
+function loadBoolMap(key: string): Record<string, boolean> {
   try {
-    const raw = localStorage.getItem(TO_TRY_STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
   } catch {
     return {};
@@ -60,7 +61,11 @@ export default function App() {
   const [activeCategory, setActiveCategory] = useState("All");
   const [activeGenre, setActiveGenre] = useState("All");
   const [tagFilters, setTagFilters] = useState<Record<string, TagFilterState>>({});
-  const [toTryOverrides, setToTryOverrides] = useState<Record<string, boolean>>(loadToTryOverrides);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [toTryOverrides, setToTryOverrides] = useState<Record<string, boolean>>(() => loadBoolMap(TO_TRY_STORAGE_KEY));
+  const [favoriteOverrides, setFavoriteOverrides] = useState<Record<string, boolean>>(() =>
+    loadBoolMap(FAVORITES_STORAGE_KEY)
+  );
 
   const [selectedId, setSelectedId] = useState<string | null>(getHashRecipeId);
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeDetail | null>(null);
@@ -85,6 +90,53 @@ export default function App() {
       return baseTags;
     },
     [toTryOverrides]
+  );
+
+  const isRecipeFavorite = useCallback(
+    (id: string, baseFavorite?: boolean): boolean => {
+      const override = favoriteOverrides[id];
+      return override !== undefined ? override : Boolean(baseFavorite);
+    },
+    [favoriteOverrides]
+  );
+
+  const handleToggleFavorite = useCallback(
+    async (id: string, title: string, baseFavorite?: boolean) => {
+      const nextFav = !isRecipeFavorite(id, baseFavorite);
+      setFavoriteOverrides((prev) => {
+        const next = { ...prev, [id]: nextFav };
+        try {
+          localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next;
+      });
+
+      showToast(nextFav ? `Saved ${title} to Favorites` : `Removed ${title} from Favorites`);
+
+      try {
+        const res = await fetch(`/api/recipes/${encodeURIComponent(id)}/favorite`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ favorite: nextFav })
+        });
+        if (res.ok) {
+          setIndexData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  recipes: prev.recipes.map((r) => (r.id === id ? { ...r, favorite: nextFav } : r))
+                }
+              : prev
+          );
+          setSelectedRecipe((prev) => (prev && prev.id === id ? { ...prev, favorite: nextFav } : prev));
+        }
+      } catch {
+        // Read-only static host (nuttybox): localStorage override already applied.
+      }
+    },
+    [isRecipeFavorite, showToast]
   );
 
   const cycleTagFilter = useCallback((tag: string) => {
@@ -296,6 +348,11 @@ export default function App() {
     }
   }, [activeGenre, genresForCategory]);
 
+  const favoritesCount = useMemo(
+    () => recipes.filter((r) => isRecipeFavorite(r.id, r.favorite)).length,
+    [recipes, isRecipeFavorite]
+  );
+
   const filteredRecipes = useMemo(() => {
     const terms = query
       .trim()
@@ -312,6 +369,7 @@ export default function App() {
 
     return recipes.filter((r) => {
       const effectiveTags = getEffectiveTags(r.id, r.tags);
+      if (favoritesOnly && !isRecipeFavorite(r.id, r.favorite)) return false;
       if (activeCategory !== "All" && r.category !== activeCategory) return false;
       if (activeGenre !== "All" && r.genre !== activeGenre) return false;
       if (includedTags.length > 0 && !includedTags.every((t) => effectiveTags.includes(t))) {
@@ -335,7 +393,7 @@ export default function App() {
 
       return terms.every((term) => haystack.includes(term));
     });
-  }, [recipes, activeCategory, activeGenre, tagFilters, query, getEffectiveTags]);
+  }, [recipes, favoritesOnly, isRecipeFavorite, activeCategory, activeGenre, tagFilters, query, getEffectiveTags]);
 
   const selectedEffectiveTags = selectedRecipe
     ? getEffectiveTags(selectedRecipe.id, selectedRecipe.tags)
@@ -347,6 +405,7 @@ export default function App() {
   );
   const hasActiveFilters =
     Boolean(query) ||
+    favoritesOnly ||
     activeCategory !== "All" ||
     activeGenre !== "All" ||
     Object.keys(tagFilters).length > 0;
@@ -374,6 +433,8 @@ export default function App() {
             recipe={selectedRecipe}
             effectiveTags={selectedEffectiveTags}
             toTryRemoved={selectedToTryRemoved}
+            isFavorite={isRecipeFavorite(selectedRecipe.id, selectedRecipe.favorite)}
+            onToggleFavorite={(id, title) => void handleToggleFavorite(id, title, selectedRecipe.favorite)}
             onToggleToTry={(id, title, active) => void handleToggleToTry(id, title, active)}
             onBack={goHome}
             cacheBust={cacheBust}
@@ -392,6 +453,9 @@ export default function App() {
             tagFilters={tagFilters}
             onCycleTag={cycleTagFilter}
             onClearTags={() => setTagFilters({})}
+            favoritesOnly={favoritesOnly}
+            favoritesCount={favoritesCount}
+            onToggleFavoritesOnly={() => setFavoritesOnly((v) => !v)}
             totalVisible={filteredRecipes.length}
           />
 
@@ -460,6 +524,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setQuery("");
+                      setFavoritesOnly(false);
                       setActiveCategory("All");
                       setActiveGenre("All");
                       setTagFilters({});
@@ -481,6 +546,8 @@ export default function App() {
                     key={recipe.id}
                     recipe={recipe}
                     tags={getEffectiveTags(recipe.id, recipe.tags)}
+                    isFavorite={isRecipeFavorite(recipe.id, recipe.favorite)}
+                    onToggleFavorite={(id, title) => void handleToggleFavorite(id, title, recipe.favorite)}
                     onSelect={openRecipe}
                     onRemoveToTry={(id, title) => void handleToggleToTry(id, title, false)}
                     cacheBust={cacheBust}

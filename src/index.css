@@ -19,6 +19,8 @@
   --exclude-bg: rgba(180, 68, 52, 0.08);
   --exclude-border: rgba(180, 68, 52, 0.35);
   --exclude-text: #9c3829;
+  --favorite: #c2564a;
+  --favorite-soft: rgba(194, 86, 74, 0.11);
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color-scheme: light;
@@ -43,6 +45,8 @@
   --exclude-bg: rgba(224, 108, 92, 0.12);
   --exclude-border: rgba(224, 108, 92, 0.38);
   --exclude-text: #e88e80;
+  --favorite: #e5a952;
+  --favorite-soft: rgba(229, 169, 82, 0.16);
   --font-display: "Cormorant Garamond", Georgia, serif;
   color-scheme: dark;
 }
@@ -63,6 +67,13 @@
   ::selection {
     background-color: var(--accent-soft);
     color: var(--text);
+  }
+
+  /* Hide native browser clear icon since Header renders a custom clear button */
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
   }
 }
 

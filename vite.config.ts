@@ -32,6 +32,55 @@ function localLibraryPlugin(): Plugin {
   const middleware = (req: any, res: any, next: any) => {
     const rawUrl: string = req.url || "";
 
+    // Optional local-dev endpoint so toggling Favorites on PC persists directly into _cookbook/.
+    const favMatch = rawUrl.match(/^\/api\/recipes\/([^/?]+)\/favorite$/);
+    if (favMatch && req.method === "POST") {
+      const slug = decodeURIComponent(favMatch[1]);
+      if (!/^[a-z0-9-]+$/i.test(slug)) {
+        res.statusCode = 400;
+        res.end("Invalid recipe id");
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk: Buffer) => {
+        body += chunk.toString("utf8");
+      });
+      req.on("end", () => {
+        try {
+          const parsed = JSON.parse(body || "{}");
+          const favorite = Boolean(parsed.favorite);
+          const recipePath = path.join(rootDir, "_cookbook", "recipes", `${slug}.json`);
+          const indexPath = path.join(rootDir, "_cookbook", "index.json");
+          if (!fs.existsSync(recipePath)) {
+            res.statusCode = 404;
+            res.end("Recipe not found");
+            return;
+          }
+          const recipe = JSON.parse(fs.readFileSync(recipePath, "utf8"));
+          recipe.favorite = favorite;
+          fs.writeFileSync(recipePath, JSON.stringify(recipe, null, 2) + "\n", "utf8");
+
+          if (fs.existsSync(indexPath)) {
+            const indexData = JSON.parse(fs.readFileSync(indexPath, "utf8"));
+            if (Array.isArray(indexData.recipes)) {
+              for (const entry of indexData.recipes) {
+                if (entry.id === slug) entry.favorite = favorite;
+              }
+              indexData.generated_at = new Date().toISOString();
+              fs.writeFileSync(indexPath, JSON.stringify(indexData, null, 2) + "\n", "utf8");
+            }
+          }
+
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: true, id: slug, favorite }));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(err instanceof Error ? err.message : "Failed to update favorite");
+        }
+      });
+      return;
+    }
+
     // Optional local-dev endpoint so removing/restoring "To Try" on PC persists directly into _cookbook/.
     const tagMatch = rawUrl.match(/^\/api\/recipes\/([^/?]+)\/to-try$/);
     if (tagMatch && req.method === "POST") {

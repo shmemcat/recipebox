@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileText,
   Flame,
+  Heart,
   RotateCcw,
   Users,
   X
@@ -21,6 +22,8 @@ interface RecipeDetailViewProps {
   recipe: RecipeDetail;
   effectiveTags: string[];
   toTryRemoved: boolean;
+  isFavorite: boolean;
+  onToggleFavorite: (id: string, title: string) => void;
   onToggleToTry: (id: string, title: string, active: boolean) => void;
   onBack: () => void;
   cacheBust?: string;
@@ -32,6 +35,8 @@ export function RecipeDetailView({
   recipe,
   effectiveTags,
   toTryRemoved,
+  isFavorite,
+  onToggleFavorite,
   onToggleToTry,
   onBack,
   cacheBust
@@ -106,6 +111,29 @@ export function RecipeDetailView({
         </button>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onToggleFavorite(recipe.id, recipe.title)}
+            aria-pressed={isFavorite}
+            className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors hover:opacity-85"
+            style={
+              isFavorite
+                ? {
+                    borderColor: "var(--favorite)",
+                    backgroundColor: "var(--favorite-soft)",
+                    color: "var(--favorite)"
+                  }
+                : {
+                    borderColor: "var(--border-strong)",
+                    backgroundColor: "var(--surface)",
+                    color: "var(--text-muted)"
+                  }
+            }
+          >
+            <Heart className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`} />
+            <span>{isFavorite ? "Favorited" : "Favorite"}</span>
+          </button>
+
           {recipe.source_url && (
             <a
               href={recipe.source_url}

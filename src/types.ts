@@ -36,6 +36,7 @@ export interface RecipeSummary {
   scanned_at: string | null;
   ingredient_names: string[];
   has_warnings: boolean;
+  favorite?: boolean;
 }
 
 export interface RecipeDetail extends Omit<RecipeSummary, "total_minutes" | "ingredient_names" | "has_warnings"> {
