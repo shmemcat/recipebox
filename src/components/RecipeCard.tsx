@@ -15,6 +15,7 @@ export function RecipeCard({ recipe, tags, onSelect, onRemoveToTry, cacheBust }:
   const imageUrl = cookbookAssetUrl(recipe.image, cacheBust);
   const timeLabel = formatDuration(recipe.total_minutes);
   const hasHelloFresh = tags.includes("HelloFresh");
+  const hasTikTok = tags.includes("TikTok");
   const hasToTry = tags.includes("To Try");
 
   return (
@@ -126,6 +127,19 @@ export function RecipeCard({ recipe, tags, onSelect, onRemoveToTry, cacheBust }:
                 }}
               >
                 HelloFresh
+              </span>
+            )}
+
+            {hasTikTok && (
+              <span
+                className="rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                style={{
+                  borderColor: "var(--border-strong)",
+                  backgroundColor: "var(--bg)",
+                  color: "var(--text-muted)"
+                }}
+              >
+                TikTok
               </span>
             )}
 

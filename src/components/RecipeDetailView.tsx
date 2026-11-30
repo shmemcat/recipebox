@@ -237,13 +237,13 @@ export function RecipeDetailView({
                       );
                     }
 
-                    const isHelloFresh = tag === "HelloFresh";
+                    const isSourceTag = tag === "HelloFresh" || tag === "TikTok";
                     return (
                       <span
                         key={tag}
                         className="rounded-full border px-2.5 py-0.5 text-[11px]"
                         style={
-                          isHelloFresh
+                          isSourceTag
                             ? {
                                 borderColor: "var(--border-strong)",
                                 backgroundColor: "var(--surface-subtle)",

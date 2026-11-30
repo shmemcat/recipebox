@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { RecipeDetail, RecipeIndex } from "./types";
 import { fetchRecipeDetail, fetchRecipeIndex } from "./lib/library";
 import { Header } from "./components/Header";
-import { FilterBar } from "./components/FilterBar";
+import { FilterBar, type TagFilterState } from "./components/FilterBar";
 import { RecipeCard } from "./components/RecipeCard";
 import { RecipeDetailView } from "./components/RecipeDetailView";
 
@@ -45,7 +45,7 @@ const CATEGORY_ORDER = [
   "Sauce & Staple"
 ];
 
-const FEATURED_TAGS = ["HelloFresh", "To Try"];
+const FEATURED_TAGS = ["HelloFresh", "TikTok", "To Try"];
 
 export default function App() {
   const [theme, setTheme] = useState<"light" | "dark">(getInitialTheme);
@@ -59,7 +59,7 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
   const [activeGenre, setActiveGenre] = useState("All");
-  const [activeTag, setActiveTag] = useState("All");
+  const [tagFilters, setTagFilters] = useState<Record<string, TagFilterState>>({});
   const [toTryOverrides, setToTryOverrides] = useState<Record<string, boolean>>(loadToTryOverrides);
 
   const [selectedId, setSelectedId] = useState<string | null>(getHashRecipeId);
@@ -87,6 +87,21 @@ export default function App() {
     [toTryOverrides]
   );
 
+  const cycleTagFilter = useCallback((tag: string) => {
+    setTagFilters((prev) => {
+      const current = prev[tag];
+      const next = { ...prev };
+      if (!current) {
+        next[tag] = "include";
+      } else if (current === "include") {
+        next[tag] = "exclude";
+      } else {
+        delete next[tag];
+      }
+      return next;
+    });
+  }, []);
+
   const handleToggleToTry = useCallback(
     async (id: string, title: string, active: boolean) => {
       setToTryOverrides((prev) => {
@@ -101,7 +116,6 @@ export default function App() {
 
       showToast(active ? `Restored "To Try" on ${title}` : `Removed "To Try" from ${title}`);
 
-      // When running locally on PC (vite dev), persist the tag change directly into _cookbook/.
       try {
         const res = await fetch(`/api/recipes/${encodeURIComponent(id)}/to-try`, {
           method: "POST",
@@ -245,7 +259,7 @@ export default function App() {
     return Array.from(new Set(scoped.map((r) => r.genre))).sort();
   }, [recipes, activeCategory]);
 
-  // Featured tags (HelloFresh, To Try) plus any other tags used by >= 2 recipes in current category.
+  // Featured tags (HelloFresh, TikTok, To Try) + top shared tags.
   const availableTags = useMemo(() => {
     const scoped =
       activeCategory === "All"
@@ -262,20 +276,20 @@ export default function App() {
     const result: Array<{ name: string; count: number }> = [];
     for (const featured of FEATURED_TAGS) {
       const count = counts.get(featured) || 0;
-      if (count > 0 || activeTag === featured) {
+      if (count > 0 || tagFilters[featured]) {
         result.push({ name: featured, count });
       }
     }
 
     const extra = Array.from(counts.entries())
-      .filter(([name, count]) => !FEATURED_TAGS.includes(name) && count >= 2)
+      .filter(([name, count]) => !FEATURED_TAGS.includes(name) && count >= 3)
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 6)
       .map(([name, count]) => ({ name, count }));
 
     return [...result, ...extra];
-  }, [recipes, activeCategory, getEffectiveTags, activeTag]);
+  }, [recipes, activeCategory, getEffectiveTags, tagFilters]);
 
-  // Reset genre if it doesn't exist in the newly selected category.
   useEffect(() => {
     if (activeGenre !== "All" && !genresForCategory.includes(activeGenre)) {
       setActiveGenre("All");
@@ -289,11 +303,23 @@ export default function App() {
       .split(/\s+/)
       .filter(Boolean);
 
+    const includedTags = Object.entries(tagFilters)
+      .filter(([, mode]) => mode === "include")
+      .map(([tag]) => tag);
+    const excludedTags = Object.entries(tagFilters)
+      .filter(([, mode]) => mode === "exclude")
+      .map(([tag]) => tag);
+
     return recipes.filter((r) => {
       const effectiveTags = getEffectiveTags(r.id, r.tags);
       if (activeCategory !== "All" && r.category !== activeCategory) return false;
       if (activeGenre !== "All" && r.genre !== activeGenre) return false;
-      if (activeTag !== "All" && !effectiveTags.includes(activeTag)) return false;
+      if (includedTags.length > 0 && !includedTags.every((t) => effectiveTags.includes(t))) {
+        return false;
+      }
+      if (excludedTags.length > 0 && excludedTags.some((t) => effectiveTags.includes(t))) {
+        return false;
+      }
       if (terms.length === 0) return true;
 
       const haystack = [
@@ -309,7 +335,7 @@ export default function App() {
 
       return terms.every((term) => haystack.includes(term));
     });
-  }, [recipes, activeCategory, activeGenre, activeTag, query, getEffectiveTags]);
+  }, [recipes, activeCategory, activeGenre, tagFilters, query, getEffectiveTags]);
 
   const selectedEffectiveTags = selectedRecipe
     ? getEffectiveTags(selectedRecipe.id, selectedRecipe.tags)
@@ -319,6 +345,11 @@ export default function App() {
       !selectedEffectiveTags.includes("To Try") &&
       (selectedRecipe.source_file?.startsWith("To Try/") || toTryOverrides[selectedRecipe.id] === false)
   );
+  const hasActiveFilters =
+    Boolean(query) ||
+    activeCategory !== "All" ||
+    activeGenre !== "All" ||
+    Object.keys(tagFilters).length > 0;
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: "var(--bg)", color: "var(--text)" }}>
@@ -358,8 +389,9 @@ export default function App() {
             activeGenre={activeGenre}
             onSelectGenre={setActiveGenre}
             tags={availableTags}
-            activeTag={activeTag}
-            onSelectTag={setActiveTag}
+            tagFilters={tagFilters}
+            onCycleTag={cycleTagFilter}
+            onClearTags={() => setTagFilters({})}
             totalVisible={filteredRecipes.length}
           />
 
@@ -423,14 +455,14 @@ export default function App() {
                 <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
                   Try clearing your search or switching category, genre, or tag filters.
                 </p>
-                {(query || activeCategory !== "All" || activeGenre !== "All" || activeTag !== "All") && (
+                {hasActiveFilters && (
                   <button
                     type="button"
                     onClick={() => {
                       setQuery("");
                       setActiveCategory("All");
                       setActiveGenre("All");
-                      setActiveTag("All");
+                      setTagFilters({});
                     }}
                     className="mt-4 rounded-full border px-4 py-1.5 text-xs font-medium"
                     style={{

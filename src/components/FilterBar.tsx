@@ -1,4 +1,6 @@
-import { Tag } from "lucide-react";
+import { Minus, Plus, Tag } from "lucide-react";
+
+export type TagFilterState = "include" | "exclude";
 
 interface FilterBarProps {
   categories: Array<{ name: string; count: number }>;
@@ -8,8 +10,9 @@ interface FilterBarProps {
   activeGenre: string;
   onSelectGenre: (genre: string) => void;
   tags: Array<{ name: string; count: number }>;
-  activeTag: string;
-  onSelectTag: (tag: string) => void;
+  tagFilters: Record<string, TagFilterState>;
+  onCycleTag: (tag: string) => void;
+  onClearTags: () => void;
   totalVisible: number;
 }
 
@@ -21,10 +24,13 @@ export function FilterBar({
   activeGenre,
   onSelectGenre,
   tags,
-  activeTag,
-  onSelectTag,
+  tagFilters,
+  onCycleTag,
+  onClearTags,
   totalVisible
 }: FilterBarProps) {
+  const activeTagCount = Object.keys(tagFilters).length;
+
   return (
     <section className="mx-auto max-w-6xl px-5 pt-6 pb-2 sm:px-8 sm:pt-8">
       {/* Category row */}
@@ -120,7 +126,7 @@ export function FilterBar({
         </p>
       </div>
 
-      {/* Tags strip (HelloFresh, To Try, etc.) */}
+      {/* 3-state Include / Exclude Tags strip */}
       {tags.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span
@@ -132,32 +138,65 @@ export function FilterBar({
           </span>
 
           {tags.map((tag) => {
-            const isActive = activeTag === tag.name;
+            const mode = tagFilters[tag.name];
+            const isInclude = mode === "include";
+            const isExclude = mode === "exclude";
+
             return (
               <button
                 key={tag.name}
                 type="button"
-                onClick={() => onSelectTag(isActive ? "All" : tag.name)}
-                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors"
+                onClick={() => onCycleTag(tag.name)}
+                title={
+                  isInclude
+                    ? `Showing only "${tag.name}" — click again to hide "${tag.name}"`
+                    : isExclude
+                      ? `Hiding "${tag.name}" — click again to reset`
+                      : `Click to filter by "${tag.name}" (click twice to hide)`
+                }
+                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors"
                 style={
-                  isActive
+                  isInclude
                     ? {
                         backgroundColor: "var(--accent-soft)",
                         borderColor: "var(--accent)",
                         color: "var(--accent)"
                       }
-                    : {
-                        backgroundColor: "transparent",
-                        borderColor: "var(--border-strong)",
-                        color: "var(--text-muted)"
-                      }
+                    : isExclude
+                      ? {
+                          backgroundColor: "var(--exclude-bg)",
+                          borderColor: "var(--exclude-border)",
+                          color: "var(--exclude-text)"
+                        }
+                      : {
+                          backgroundColor: "transparent",
+                          borderColor: "var(--border-strong)",
+                          color: "var(--text-muted)"
+                        }
                 }
               >
-                <span>{tag.name}</span>
-                <span className="text-[10px] opacity-70 tabular-nums">{tag.count}</span>
+                {isInclude && <Plus className="h-3 w-3 stroke-[2.5]" />}
+                {isExclude && <Minus className="h-3 w-3 stroke-[2.5]" />}
+                <span className={isExclude ? "line-through" : ""}>{tag.name}</span>
+                {!isExclude && <span className="text-[10px] opacity-70 tabular-nums">{tag.count}</span>}
               </button>
             );
           })}
+
+          {activeTagCount > 0 ? (
+            <button
+              type="button"
+              onClick={onClearTags}
+              className="ml-1 text-[11px] underline decoration-dotted underline-offset-4 transition-opacity hover:opacity-75"
+              style={{ color: "var(--text-faint)" }}
+            >
+              Clear
+            </button>
+          ) : (
+            <span className="ml-1 hidden text-[11px] sm:inline" style={{ color: "var(--text-faint)" }}>
+              Click once to include · twice to hide
+            </span>
+          )}
         </div>
       )}
     </section>

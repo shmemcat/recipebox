@@ -113,6 +113,8 @@ function walkFiles(root, currentDir, ignoreSet, extSet, out = []) {
   const entries = fs.readdirSync(currentDir, { withFileTypes: true });
   for (const entry of entries) {
     if (entry.name.startsWith(".") || entry.name.startsWith("~$")) continue;
+    // Skip generated/meta index files (like _cookbook or _TikTok_Recipes_Index.md).
+    if (entry.name.startsWith("_")) continue;
     const fullPath = path.join(currentDir, entry.name);
     const relPath = toPosixRel(root, fullPath);
     const topFolder = relPath.split("/")[0];
@@ -185,12 +187,13 @@ function main() {
     const existing = existingBySource.get(file.relPath);
     const baseName = path.basename(file.name, file.ext);
     const suggestedSlug = existing?.id || slugify(baseName);
-    const rawFolder = file.relPath.includes("/") ? file.relPath.split("/")[0] : null;
+    const folderSegments = file.relPath.includes("/") ? file.relPath.split("/").slice(0, -1) : [];
     const folderTagMap = {
       "Hello Fresh": "HelloFresh",
-      "To Try": "To Try"
+      "To Try": "To Try",
+      TikTok: "TikTok"
     };
-    const folderTags = rawFolder ? [folderTagMap[rawFolder] || rawFolder] : [];
+    const folderTags = Array.from(new Set(folderSegments.map((seg) => folderTagMap[seg] || seg)));
 
     if (!existing) {
       newFiles.push({
