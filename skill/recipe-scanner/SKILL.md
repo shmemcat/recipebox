@@ -112,7 +112,7 @@ All helper scripts live beside this file in `scripts/`:
      If `ok: true`, inspect the downloaded image with `read_file` to confirm it is an appetizing dish photo (not a site logo or block page). If good, pass it to `optimize-image.ps1` and set `"image_source": "web"`.
 
    - **Tier 3 — AI food photography fallback:**
-     Only when neither Tier 1 nor Tier 2 yields a usable dish photo, read `image_style_prompt` from `D:\My Documents\Recipes\_cookbook\config.json` and invoke `image-generator` (in parallel for batches of up to 5 recipes!) combining the recipe's `title`, key visible ingredients/garnishes, and `image_style_prompt`. Always request **1:1 square aspect ratio** and **no text/watermarks**. Set `"image_source": "ai"`.
+     Only when neither Tier 1 nor Tier 2 yields a usable dish photo, read `image_style_prompt` from `D:\My Documents\Recipes\_cookbook\config.json` and invoke `image-generator` (in parallel for batches of up to 5 recipes!) combining the recipe's `title`, key visible ingredients/garnishes, and `image_style_prompt`. Always request **1:1 square aspect ratio**, **dead-center symmetrical framing with the whole plate centered cleanly inside the frame (no cropped edges or background windows)**, and **no text/watermarks**. Set `"image_source": "ai"`. Inspect the result and regenerate if the dish is noticeably off-center.
 
    - **Optimize the chosen image to WebP:**
      ```powershell

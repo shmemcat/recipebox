@@ -53,7 +53,7 @@ const DEFAULT_CONFIG = {
     "Seasonal"
   ],
   image_style_prompt:
-    "Scandinavian minimalist editorial food photography, 1:1 square framing, soft diffused natural side window light, plated on handcrafted matte ceramic stoneware over a calm pale warm stone surface, appetizing natural colors and fresh authentic texture, shallow depth of field, zero clutter, no text, no watermarks, no hands, no cutlery logos."
+    "Scandinavian minimalist editorial food photography, 1:1 square framing, dead-center symmetrical composition with the entire plate or bowl centered squarely in the middle of the frame and balanced stone surface margins on all four sides, soft diffused natural daylight, plated on handcrafted matte off-white ceramic stoneware over a calm pale warm stone surface, appetizing natural colors and fresh authentic texture, shallow depth of field, zero clutter, no cropped plate edges, no windows or walls in frame, no text, no watermarks, no hands."
 };
 
 function parseArgs(argv) {
