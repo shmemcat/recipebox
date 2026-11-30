@@ -546,7 +546,7 @@ export function RecipeDetailView({
               </span>
             </div>
 
-            <ol className="mt-5 space-y-4">
+            <ol className="mt-5">
               {recipe.steps.map((step, idx) => {
                 const isFocused = activeStep === idx;
                 return (
