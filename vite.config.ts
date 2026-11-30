@@ -31,6 +31,63 @@ function localLibraryPlugin(): Plugin {
 
   const middleware = (req: any, res: any, next: any) => {
     const rawUrl: string = req.url || "";
+
+    // Optional local-dev endpoint so removing/restoring "To Try" on PC persists directly into _cookbook/.
+    const tagMatch = rawUrl.match(/^\/api\/recipes\/([^/?]+)\/to-try$/);
+    if (tagMatch && req.method === "POST") {
+      const slug = decodeURIComponent(tagMatch[1]);
+      if (!/^[a-z0-9-]+$/i.test(slug)) {
+        res.statusCode = 400;
+        res.end("Invalid recipe id");
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk: Buffer) => {
+        body += chunk.toString("utf8");
+      });
+      req.on("end", () => {
+        try {
+          const parsed = JSON.parse(body || "{}");
+          const active = Boolean(parsed.active);
+          const recipePath = path.join(rootDir, "_cookbook", "recipes", `${slug}.json`);
+          const indexPath = path.join(rootDir, "_cookbook", "index.json");
+          if (!fs.existsSync(recipePath)) {
+            res.statusCode = 404;
+            res.end("Recipe not found");
+            return;
+          }
+          const recipe = JSON.parse(fs.readFileSync(recipePath, "utf8"));
+          const currentTags: string[] = Array.isArray(recipe.tags) ? recipe.tags : [];
+          const nextTags = active
+            ? Array.from(new Set(["To Try", ...currentTags]))
+            : currentTags.filter((t) => t !== "To Try");
+          recipe.tags = nextTags;
+          const locked: string[] = Array.isArray(recipe.locked_fields) ? recipe.locked_fields : [];
+          if (!locked.includes("tags")) locked.push("tags");
+          recipe.locked_fields = locked;
+          fs.writeFileSync(recipePath, JSON.stringify(recipe, null, 2) + "\n", "utf8");
+
+          if (fs.existsSync(indexPath)) {
+            const indexData = JSON.parse(fs.readFileSync(indexPath, "utf8"));
+            if (Array.isArray(indexData.recipes)) {
+              for (const entry of indexData.recipes) {
+                if (entry.id === slug) entry.tags = nextTags;
+              }
+              indexData.generated_at = new Date().toISOString();
+              fs.writeFileSync(indexPath, JSON.stringify(indexData, null, 2) + "\n", "utf8");
+            }
+          }
+
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: true, id: slug, tags: nextTags }));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(err instanceof Error ? err.message : "Failed to update tag");
+        }
+      });
+      return;
+    }
+
     if (!rawUrl.startsWith("/library/")) return next();
 
     const pathname = rawUrl.split("?")[0].slice("/library/".length);

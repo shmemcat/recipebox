@@ -8,7 +8,8 @@ import {
   FileText,
   Flame,
   RotateCcw,
-  Users
+  Users,
+  X
 } from "lucide-react";
 import type { RecipeDetail } from "../types";
 import { formatDuration, formatQuantity, formatServings, formatUnit } from "../lib/format";
@@ -18,13 +19,23 @@ import { OriginalModal } from "./OriginalModal";
 
 interface RecipeDetailViewProps {
   recipe: RecipeDetail;
+  effectiveTags: string[];
+  toTryRemoved: boolean;
+  onToggleToTry: (id: string, title: string, active: boolean) => void;
   onBack: () => void;
   cacheBust?: string;
 }
 
 const SCALE_OPTIONS = [0.5, 1, 1.5, 2];
 
-export function RecipeDetailView({ recipe, onBack, cacheBust }: RecipeDetailViewProps) {
+export function RecipeDetailView({
+  recipe,
+  effectiveTags,
+  toTryRemoved,
+  onToggleToTry,
+  onBack,
+  cacheBust
+}: RecipeDetailViewProps) {
   const storageKey = `recipebox-checks:${recipe.id}`;
   const [scale, setScale] = useState(1);
   const [cookMode, setCookMode] = useState(false);
@@ -198,21 +209,72 @@ export function RecipeDetailView({ recipe, onBack, cacheBust }: RecipeDetailView
                 </p>
               )}
 
-              {recipe.tags.length > 0 && (
-                <div className="mt-4 flex flex-wrap gap-1.5">
-                  {recipe.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-full border px-2.5 py-0.5 text-[11px]"
+              {(effectiveTags.length > 0 || toTryRemoved) && (
+                <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                  {effectiveTags.map((tag) => {
+                    if (tag === "To Try") {
+                      return (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+                          style={{
+                            borderColor: "var(--accent)",
+                            backgroundColor: "var(--accent-soft)",
+                            color: "var(--accent)"
+                          }}
+                        >
+                          <span>To Try</span>
+                          <button
+                            type="button"
+                            title='Remove "To Try" tag (mark as tried)'
+                            aria-label="Remove To Try tag"
+                            onClick={() => onToggleToTry(recipe.id, recipe.title, false)}
+                            className="rounded-full p-0.5 transition-opacity hover:opacity-70"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      );
+                    }
+
+                    const isHelloFresh = tag === "HelloFresh";
+                    return (
+                      <span
+                        key={tag}
+                        className="rounded-full border px-2.5 py-0.5 text-[11px]"
+                        style={
+                          isHelloFresh
+                            ? {
+                                borderColor: "var(--border-strong)",
+                                backgroundColor: "var(--surface-subtle)",
+                                color: "var(--text)",
+                                fontWeight: 500
+                              }
+                            : {
+                                borderColor: "var(--border)",
+                                backgroundColor: "var(--bg)",
+                                color: "var(--text-muted)"
+                              }
+                        }
+                      >
+                        {tag}
+                      </span>
+                    );
+                  })}
+
+                  {toTryRemoved && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleToTry(recipe.id, recipe.title, true)}
+                      className="rounded-full border border-dashed px-2.5 py-0.5 text-[11px] transition-opacity hover:opacity-80"
                       style={{
-                        borderColor: "var(--border)",
-                        backgroundColor: "var(--bg)",
-                        color: "var(--text-muted)"
+                        borderColor: "var(--border-strong)",
+                        color: "var(--text-faint)"
                       }}
                     >
-                      {tag}
-                    </span>
-                  ))}
+                      + Restore "To Try"
+                    </button>
+                  )}
                 </div>
               )}
             </div>

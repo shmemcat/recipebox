@@ -1,23 +1,34 @@
-import { Clock, FileWarning } from "lucide-react";
+import { Clock, FileWarning, X } from "lucide-react";
 import type { RecipeSummary } from "../types";
 import { formatDuration } from "../lib/format";
 import { cookbookAssetUrl } from "../lib/library";
 
 interface RecipeCardProps {
   recipe: RecipeSummary;
+  tags: string[];
   onSelect: (id: string) => void;
+  onRemoveToTry: (id: string, title: string) => void;
   cacheBust?: string;
 }
 
-export function RecipeCard({ recipe, onSelect, cacheBust }: RecipeCardProps) {
+export function RecipeCard({ recipe, tags, onSelect, onRemoveToTry, cacheBust }: RecipeCardProps) {
   const imageUrl = cookbookAssetUrl(recipe.image, cacheBust);
   const timeLabel = formatDuration(recipe.total_minutes);
+  const hasHelloFresh = tags.includes("HelloFresh");
+  const hasToTry = tags.includes("To Try");
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onSelect(recipe.id)}
-      className="group flex flex-col overflow-hidden border text-left transition-all duration-200 hover:-translate-y-0.5 focus:outline-none"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(recipe.id);
+        }
+      }}
+      className="group flex cursor-pointer flex-col overflow-hidden border text-left transition-all duration-200 hover:-translate-y-0.5 focus:outline-none"
       style={{
         backgroundColor: "var(--surface)",
         borderColor: "var(--border)"
@@ -96,26 +107,54 @@ export function RecipeCard({ recipe, onSelect, cacheBust }: RecipeCardProps) {
         </div>
 
         <div
-          className="mt-4 flex items-center justify-between border-t pt-3 text-[11px]"
+          className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-[11px]"
           style={{
             borderColor: "var(--border)",
             color: "var(--text-faint)"
           }}
         >
           <span>{recipe.category}</span>
-          {recipe.tags.includes("To Try") && (
-            <span
-              className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-              style={{
-                backgroundColor: "var(--accent-soft)",
-                color: "var(--accent)"
-              }}
-            >
-              To Try
-            </span>
-          )}
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hasHelloFresh && (
+              <span
+                className="rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                style={{
+                  borderColor: "var(--border-strong)",
+                  backgroundColor: "var(--bg)",
+                  color: "var(--text-muted)"
+                }}
+              >
+                HelloFresh
+              </span>
+            )}
+
+            {hasToTry && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  color: "var(--accent)"
+                }}
+              >
+                <span>To Try</span>
+                <button
+                  type="button"
+                  title='Remove "To Try" tag'
+                  aria-label={`Remove To Try tag from ${recipe.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRemoveToTry(recipe.id, recipe.title);
+                  }}
+                  className="rounded-full p-0.5 transition-opacity hover:opacity-70"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </span>
+            )}
+          </div>
         </div>
       </div>
-    </button>
+    </div>
   );
 }

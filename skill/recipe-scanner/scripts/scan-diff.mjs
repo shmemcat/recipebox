@@ -185,7 +185,12 @@ function main() {
     const existing = existingBySource.get(file.relPath);
     const baseName = path.basename(file.name, file.ext);
     const suggestedSlug = existing?.id || slugify(baseName);
-    const folderTags = file.relPath.includes("/") ? [file.relPath.split("/")[0]] : [];
+    const rawFolder = file.relPath.includes("/") ? file.relPath.split("/")[0] : null;
+    const folderTagMap = {
+      "Hello Fresh": "HelloFresh",
+      "To Try": "To Try"
+    };
+    const folderTags = rawFolder ? [folderTagMap[rawFolder] || rawFolder] : [];
 
     if (!existing) {
       newFiles.push({

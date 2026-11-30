@@ -49,7 +49,9 @@ All helper scripts live beside this file in `scripts/`:
 
 3. **Standardize into `_cookbook\recipes\<slug>.json`:**
    - Generate a clean lowercase kebab-case `id` / `<slug>` from the dish title (e.g., `chicken-marsala`).
-   - If the file lives inside `To Try\`, automatically include `"To Try"` in `tags`.
+   - **Folder-based tags (mandatory):**
+     - Every file inside `To Try\` MUST include `"To Try"` in `tags` (unless `"tags"` is already listed in `locked_fields`, which means the user removed `"To Try"` after trying it).
+     - Every file inside `Hello Fresh\` MUST include `"HelloFresh"` in `tags`.
    - **Category & Genre consistency:** Pick ONE `category` from the starter taxonomy (`Breakfast`, `Lunch`, `Dinner`, `Side`, `Soup & Salad`, `Appetizer`, `Dessert`, `Baking`, `Drink`, `Sauce & Staple`) and ONE `genre` (reusing existing genres from `scan-diff.mjs` whenever possible—e.g. `American`, `Italian`, `Mexican`, `Asian`, `Thai`, `Japanese`, `Korean`, `Indian`, `Mediterranean`, `French`, `German`, `Comfort`, `BBQ`, `Bakery`, `Cajun`, `Seasonal`).
    - **Respect `locked_fields`:** If updating an existing recipe JSON, preserve any fields listed in `locked_fields` (or skip if `"all"` is locked).
    - **Handwriting safety:** If transcribing a handwritten card/image and any quantity, unit, or word is smudged or uncertain, add a concise plain-English note to `handwriting_warnings`.

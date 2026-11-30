@@ -196,7 +196,7 @@ function extractPdfImageObjects(pdfPath, outDir) {
 function extractDocxMedia(docxPath, outDir) {
   const ps = `
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = [System.IO.Compression.ZipFile]::OpenRead($args[0])
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($env:RECIPEBOX_DOCX_PATH)
     try {
       $i = 0
       foreach ($entry in $zip.Entries) {
@@ -204,7 +204,7 @@ function extractDocxMedia(docxPath, outDir) {
           $ext = [System.IO.Path]::GetExtension($entry.Name).ToLowerInvariant()
           if ($ext -in @('.jpg','.jpeg','.png','.webp')) {
             $i++
-            $dest = Join-Path $args[1] ("docx-img-" + $i.ToString("00") + $ext)
+            $dest = Join-Path $env:RECIPEBOX_OUT_DIR ("docx-img-" + $i.ToString("00") + $ext)
             [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
             Write-Output $dest
           }
@@ -214,8 +214,11 @@ function extractDocxMedia(docxPath, outDir) {
   `;
   const raw = execFileSync(
     "powershell",
-    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps, docxPath, outDir],
-    { encoding: "utf8" }
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+    {
+      encoding: "utf8",
+      env: { ...process.env, RECIPEBOX_DOCX_PATH: docxPath, RECIPEBOX_OUT_DIR: outDir }
+    }
   );
   const files = raw
     .split(/\r?\n/)

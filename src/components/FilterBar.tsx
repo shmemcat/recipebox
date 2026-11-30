@@ -1,3 +1,5 @@
+import { Tag } from "lucide-react";
+
 interface FilterBarProps {
   categories: Array<{ name: string; count: number }>;
   activeCategory: string;
@@ -5,9 +7,9 @@ interface FilterBarProps {
   genres: string[];
   activeGenre: string;
   onSelectGenre: (genre: string) => void;
-  toTryOnly: boolean;
-  hasToTry: boolean;
-  onToggleToTry: () => void;
+  tags: Array<{ name: string; count: number }>;
+  activeTag: string;
+  onSelectTag: (tag: string) => void;
   totalVisible: number;
 }
 
@@ -18,9 +20,9 @@ export function FilterBar({
   genres,
   activeGenre,
   onSelectGenre,
-  toTryOnly,
-  hasToTry,
-  onToggleToTry,
+  tags,
+  activeTag,
+  onSelectTag,
   totalVisible
 }: FilterBarProps) {
   return (
@@ -111,35 +113,53 @@ export function FilterBar({
               </button>
             );
           })}
-
-          {hasToTry && (
-            <button
-              type="button"
-              onClick={onToggleToTry}
-              className="rounded-full border px-3 py-1 text-xs font-medium transition-colors"
-              style={
-                toTryOnly
-                  ? {
-                      backgroundColor: "var(--accent-soft)",
-                      borderColor: "var(--accent)",
-                      color: "var(--accent)"
-                    }
-                  : {
-                      backgroundColor: "transparent",
-                      borderColor: "var(--border-strong)",
-                      color: "var(--text-muted)"
-                    }
-              }
-            >
-              To Try
-            </button>
-          )}
         </div>
 
         <p className="text-xs tabular-nums" style={{ color: "var(--text-faint)" }}>
           {totalVisible} {totalVisible === 1 ? "recipe" : "recipes"}
         </p>
       </div>
+
+      {/* Tags strip (HelloFresh, To Try, etc.) */}
+      {tags.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span
+            className="inline-flex items-center gap-1 text-[11px] font-medium tracking-[0.12em] uppercase"
+            style={{ color: "var(--text-faint)" }}
+          >
+            <Tag className="h-3 w-3" />
+            Tags
+          </span>
+
+          {tags.map((tag) => {
+            const isActive = activeTag === tag.name;
+            return (
+              <button
+                key={tag.name}
+                type="button"
+                onClick={() => onSelectTag(isActive ? "All" : tag.name)}
+                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors"
+                style={
+                  isActive
+                    ? {
+                        backgroundColor: "var(--accent-soft)",
+                        borderColor: "var(--accent)",
+                        color: "var(--accent)"
+                      }
+                    : {
+                        backgroundColor: "transparent",
+                        borderColor: "var(--border-strong)",
+                        color: "var(--text-muted)"
+                      }
+                }
+              >
+                <span>{tag.name}</span>
+                <span className="text-[10px] opacity-70 tabular-nums">{tag.count}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

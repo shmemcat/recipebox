@@ -21,6 +21,17 @@ function getInitialTheme(): "light" | "dark" {
   return "light";
 }
 
+const TO_TRY_STORAGE_KEY = "recipebox-to-try-overrides";
+
+function loadToTryOverrides(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(TO_TRY_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
 const CATEGORY_ORDER = [
   "Dinner",
   "Breakfast",
@@ -34,6 +45,8 @@ const CATEGORY_ORDER = [
   "Sauce & Staple"
 ];
 
+const FEATURED_TAGS = ["HelloFresh", "To Try"];
+
 export default function App() {
   const [theme, setTheme] = useState<"light" | "dark">(getInitialTheme);
   const [indexData, setIndexData] = useState<RecipeIndex | null>(null);
@@ -46,7 +59,8 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
   const [activeGenre, setActiveGenre] = useState("All");
-  const [toTryOnly, setToTryOnly] = useState(false);
+  const [activeTag, setActiveTag] = useState("All");
+  const [toTryOverrides, setToTryOverrides] = useState<Record<string, boolean>>(loadToTryOverrides);
 
   const [selectedId, setSelectedId] = useState<string | null>(getHashRecipeId);
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeDetail | null>(null);
@@ -56,8 +70,64 @@ export default function App() {
     setToast(message);
     window.setTimeout(() => {
       setToast((curr) => (curr === message ? null : curr));
-    }, 2600);
+    }, 2800);
   }, []);
+
+  const getEffectiveTags = useCallback(
+    (id: string, baseTags: string[]): string[] => {
+      const override = toTryOverrides[id];
+      if (override === false) {
+        return baseTags.filter((t) => t !== "To Try");
+      }
+      if (override === true && !baseTags.includes("To Try")) {
+        return ["To Try", ...baseTags];
+      }
+      return baseTags;
+    },
+    [toTryOverrides]
+  );
+
+  const handleToggleToTry = useCallback(
+    async (id: string, title: string, active: boolean) => {
+      setToTryOverrides((prev) => {
+        const next = { ...prev, [id]: active };
+        try {
+          localStorage.setItem(TO_TRY_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next;
+      });
+
+      showToast(active ? `Restored "To Try" on ${title}` : `Removed "To Try" from ${title}`);
+
+      // When running locally on PC (vite dev), persist the tag change directly into _cookbook/.
+      try {
+        const res = await fetch(`/api/recipes/${encodeURIComponent(id)}/to-try`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active })
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { tags?: string[] };
+          if (Array.isArray(data.tags)) {
+            setIndexData((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    recipes: prev.recipes.map((r) => (r.id === id ? { ...r, tags: data.tags! } : r))
+                  }
+                : prev
+            );
+            setSelectedRecipe((prev) => (prev && prev.id === id ? { ...prev, tags: data.tags! } : prev));
+          }
+        }
+      } catch {
+        // Read-only static host (nuttybox): localStorage override already applied cleanly.
+      }
+    },
+    [showToast]
+  );
 
   const loadIndex = useCallback(
     async (manual = false) => {
@@ -148,11 +218,6 @@ export default function App() {
 
   const recipes = indexData?.recipes ?? [];
 
-  const hasToTry = useMemo(
-    () => recipes.some((r) => r.tags.includes("To Try")),
-    [recipes]
-  );
-
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of recipes) {
@@ -180,6 +245,36 @@ export default function App() {
     return Array.from(new Set(scoped.map((r) => r.genre))).sort();
   }, [recipes, activeCategory]);
 
+  // Featured tags (HelloFresh, To Try) plus any other tags used by >= 2 recipes in current category.
+  const availableTags = useMemo(() => {
+    const scoped =
+      activeCategory === "All"
+        ? recipes
+        : recipes.filter((r) => r.category === activeCategory);
+
+    const counts = new Map<string, number>();
+    for (const r of scoped) {
+      for (const tag of getEffectiveTags(r.id, r.tags)) {
+        counts.set(tag, (counts.get(tag) || 0) + 1);
+      }
+    }
+
+    const result: Array<{ name: string; count: number }> = [];
+    for (const featured of FEATURED_TAGS) {
+      const count = counts.get(featured) || 0;
+      if (count > 0 || activeTag === featured) {
+        result.push({ name: featured, count });
+      }
+    }
+
+    const extra = Array.from(counts.entries())
+      .filter(([name, count]) => !FEATURED_TAGS.includes(name) && count >= 2)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+
+    return [...result, ...extra];
+  }, [recipes, activeCategory, getEffectiveTags, activeTag]);
+
   // Reset genre if it doesn't exist in the newly selected category.
   useEffect(() => {
     if (activeGenre !== "All" && !genresForCategory.includes(activeGenre)) {
@@ -195,9 +290,10 @@ export default function App() {
       .filter(Boolean);
 
     return recipes.filter((r) => {
+      const effectiveTags = getEffectiveTags(r.id, r.tags);
       if (activeCategory !== "All" && r.category !== activeCategory) return false;
       if (activeGenre !== "All" && r.genre !== activeGenre) return false;
-      if (toTryOnly && !r.tags.includes("To Try")) return false;
+      if (activeTag !== "All" && !effectiveTags.includes(activeTag)) return false;
       if (terms.length === 0) return true;
 
       const haystack = [
@@ -205,7 +301,7 @@ export default function App() {
         r.subtitle,
         r.category,
         r.genre,
-        ...r.tags,
+        ...effectiveTags,
         ...r.ingredient_names
       ]
         .join(" ")
@@ -213,7 +309,16 @@ export default function App() {
 
       return terms.every((term) => haystack.includes(term));
     });
-  }, [recipes, activeCategory, activeGenre, toTryOnly, query]);
+  }, [recipes, activeCategory, activeGenre, activeTag, query, getEffectiveTags]);
+
+  const selectedEffectiveTags = selectedRecipe
+    ? getEffectiveTags(selectedRecipe.id, selectedRecipe.tags)
+    : [];
+  const selectedToTryRemoved = Boolean(
+    selectedRecipe &&
+      !selectedEffectiveTags.includes("To Try") &&
+      (selectedRecipe.source_file?.startsWith("To Try/") || toTryOverrides[selectedRecipe.id] === false)
+  );
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: "var(--bg)", color: "var(--text)" }}>
@@ -234,7 +339,14 @@ export default function App() {
             {error ? error : "Loading recipe..."}
           </div>
         ) : (
-          <RecipeDetailView recipe={selectedRecipe} onBack={goHome} cacheBust={cacheBust} />
+          <RecipeDetailView
+            recipe={selectedRecipe}
+            effectiveTags={selectedEffectiveTags}
+            toTryRemoved={selectedToTryRemoved}
+            onToggleToTry={(id, title, active) => void handleToggleToTry(id, title, active)}
+            onBack={goHome}
+            cacheBust={cacheBust}
+          />
         )
       ) : (
         <main className="pb-20">
@@ -245,9 +357,9 @@ export default function App() {
             genres={genresForCategory}
             activeGenre={activeGenre}
             onSelectGenre={setActiveGenre}
-            toTryOnly={toTryOnly}
-            hasToTry={hasToTry}
-            onToggleToTry={() => setToTryOnly((v) => !v)}
+            tags={availableTags}
+            activeTag={activeTag}
+            onSelectTag={setActiveTag}
             totalVisible={filteredRecipes.length}
           />
 
@@ -309,16 +421,16 @@ export default function App() {
                   No matching recipes
                 </p>
                 <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-                  Try clearing your search or switching category/genre filters.
+                  Try clearing your search or switching category, genre, or tag filters.
                 </p>
-                {(query || activeCategory !== "All" || activeGenre !== "All" || toTryOnly) && (
+                {(query || activeCategory !== "All" || activeGenre !== "All" || activeTag !== "All") && (
                   <button
                     type="button"
                     onClick={() => {
                       setQuery("");
                       setActiveCategory("All");
                       setActiveGenre("All");
-                      setToTryOnly(false);
+                      setActiveTag("All");
                     }}
                     className="mt-4 rounded-full border px-4 py-1.5 text-xs font-medium"
                     style={{
@@ -336,7 +448,9 @@ export default function App() {
                   <RecipeCard
                     key={recipe.id}
                     recipe={recipe}
+                    tags={getEffectiveTags(recipe.id, recipe.tags)}
                     onSelect={openRecipe}
+                    onRemoveToTry={(id, title) => void handleToggleToTry(id, title, false)}
                     cacheBust={cacheBust}
                   />
                 ))}
