@@ -133,7 +133,7 @@ export function RecipeCard({
           </div>
 
           <h2
-            className="font-display text-lg leading-snug font-medium tracking-tight dark:text-[1.35rem]"
+            className="font-display text-[1.35rem] leading-snug font-medium tracking-tight"
             style={{ color: "var(--text)" }}
           >
             {recipe.title}

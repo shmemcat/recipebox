@@ -22,7 +22,7 @@
   --favorite: #c2564a;
   --favorite-soft: rgba(194, 86, 74, 0.11);
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Cormorant Garamond", Georgia, serif;
   color-scheme: light;
 }
 
@@ -47,7 +47,6 @@
   --exclude-text: #e88e80;
   --favorite: #e5a952;
   --favorite-soft: rgba(229, 169, 82, 0.16);
-  --font-display: "Cormorant Garamond", Georgia, serif;
   color-scheme: dark;
 }
 
