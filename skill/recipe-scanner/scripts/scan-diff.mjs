@@ -145,6 +145,7 @@ function main() {
   const recipesDir = path.join(cookbookDir, "recipes");
 
   const existingBySource = new Map();
+  const missingImages = [];
   const categories = new Set(config.starter_categories || []);
   const genres = new Set(config.starter_genres || []);
   const usedSlugs = new Set();
@@ -156,6 +157,9 @@ function main() {
       if (data.id) usedSlugs.add(data.id);
       if (data.category) categories.add(data.category);
       if (data.genre) genres.add(data.genre);
+      if (data.id && !data.image) {
+        missingImages.push({ id: data.id, title: data.title, subtitle: data.subtitle || "", tags: data.tags || [] });
+      }
       if (data.source_file) {
         existingBySource.set(data.source_file, {
           id: data.id,
@@ -234,6 +238,8 @@ function main() {
     new_count: newFiles.length,
     modified_count: modifiedFiles.length,
     removed_count: removedRecipes.length,
+    missing_images_count: missingImages.length,
+    missing_images: args.limit ? missingImages.slice(0, args.limit) : missingImages,
     new_files: args.limit ? newFiles.slice(0, args.limit) : newFiles,
     modified_files: args.limit ? modifiedFiles.slice(0, args.limit) : modifiedFiles,
     removed_recipes: removedRecipes,

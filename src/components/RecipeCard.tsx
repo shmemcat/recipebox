@@ -1,4 +1,4 @@
-import { Clock, FileWarning, X } from "lucide-react";
+import { Clock, FileWarning, UtensilsCrossed, X } from "lucide-react";
 import type { RecipeSummary } from "../types";
 import { formatDuration } from "../lib/format";
 import { cookbookAssetUrl } from "../lib/library";
@@ -48,10 +48,13 @@ export function RecipeCard({ recipe, tags, onSelect, onRemoveToTry, cacheBust }:
           />
         ) : (
           <div
-            className="flex h-full w-full items-center justify-center text-xs tracking-widest uppercase"
+            className="flex h-full w-full flex-col items-center justify-center gap-2.5 p-6 text-center"
             style={{ color: "var(--text-faint)" }}
           >
-            No Photo
+            <UtensilsCrossed className="h-7 w-7 stroke-[1.25] opacity-45" />
+            <span className="text-[10px] tracking-[0.18em] uppercase opacity-70">
+              {recipe.genre} · {recipe.category}
+            </span>
           </div>
         )}
 
