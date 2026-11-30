@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/components/filterbar.tsx","./src/components/header.tsx","./src/components/originalmodal.tsx","./src/components/recipecard.tsx","./src/components/recipedetailview.tsx","./src/lib/format.ts","./src/lib/library.ts","./src/lib/usewakelock.ts"],"version":"5.9.3"}
