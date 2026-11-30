@@ -4,9 +4,9 @@ import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 
 /**
- * Extracts candidate embedded photos from a PDF or DOCX into an output directory.
- * Returns JSON describing extracted image files sorted largest-first (bytes) so
- * the scanner can inspect and pick the main dish photograph.
+ * Extracts candidate embedded photos from a PDF (supports both plain /DCTDecode
+ * JPEGs and scanner /Filter [/FlateDecode /DCTDecode] streams like Ricoh scans)
+ * or DOCX (word/media/*) into an output directory.
  *
  * Usage:
  *   node extract-media.mjs "<sourcePath>" "<outDir>"
@@ -48,95 +48,145 @@ function parsePngDimensions(buf) {
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 }
 
-function extractPdfJpegs(pdfPath, outDir) {
+function extractPdfImageObjects(pdfPath, outDir) {
   const buf = fs.readFileSync(pdfPath);
+  const latin = buf.toString("latin1");
   const results = [];
 
-  // Scan for embedded JPEG streams (SOI: FF D8 FF ... EOI: FF D9).
-  let pos = 0;
+  // Parse PDF Image XObject dictionaries and decode /DCTDecode or [/FlateDecode /DCTDecode].
+  const dictRe = /<<(?:[^<>]|<<[^<>]*>>)*?\/Subtype\s*\/Image(?:[^<>]|<<[^<>]*>>)*?>>\s*stream\r?\n/g;
+  let match;
   let idx = 0;
-  while (pos < buf.length - 4) {
-    const start = buf.indexOf(Buffer.from([0xff, 0xd8, 0xff]), pos);
-    if (start === -1) break;
 
-    // Walk JPEG markers cleanly to find the true EOI (FF D9).
-    let cursor = start + 2;
-    let end = -1;
-    let valid = true;
+  while ((match = dictRe.exec(latin)) !== null) {
+    const header = match[0];
+    const streamStart = match.index + header.length;
+    const lenMatch = header.match(/\/Length\s+(\d+)/);
+    const hasDct = /\/DCTDecode\b/.test(header);
+    const hasFlate = /\/FlateDecode\b/.test(header);
 
-    while (cursor + 1 < buf.length) {
-      if (buf[cursor] !== 0xff) {
-        valid = false;
-        break;
-      }
-      while (cursor < buf.length && buf[cursor] === 0xff) cursor++;
-      if (cursor >= buf.length) break;
-      const marker = buf[cursor++];
+    if (!hasDct) continue;
 
-      if (marker === 0xd9) {
-        end = cursor;
-        break;
+    let rawStream;
+    if (lenMatch) {
+      const len = Number.parseInt(lenMatch[1], 10);
+      if (streamStart + len <= buf.length) {
+        rawStream = buf.subarray(streamStart, streamStart + len);
       }
-      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-        continue;
-      }
-      if (marker === 0xda) {
-        // Start of Scan: entropy-coded data continues until an unescaped FF marker.
-        if (cursor + 2 > buf.length) break;
-        const sosLen = buf.readUInt16BE(cursor);
-        cursor += sosLen;
-        while (cursor + 1 < buf.length) {
-          if (buf[cursor] === 0xff) {
-            const next = buf[cursor + 1];
-            if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) {
-              cursor += 2;
-              continue;
-            }
-            if (next === 0xff) {
-              cursor++;
-              continue;
-            }
-            break;
-          }
-          cursor++;
-        }
-        continue;
-      }
-
-      if (cursor + 2 > buf.length) {
-        valid = false;
-        break;
-      }
-      const segLen = buf.readUInt16BE(cursor);
-      if (segLen < 2 || cursor + segLen > buf.length) {
-        valid = false;
-        break;
-      }
-      cursor += segLen;
+    }
+    if (!rawStream) {
+      const endPos = buf.indexOf(Buffer.from("endstream"), streamStart);
+      if (endPos === -1) continue;
+      rawStream = buf.subarray(streamStart, endPos);
     }
 
-    if (valid && end > start + 2048) {
-      const slice = buf.subarray(start, end);
-      const dims = parseJpegDimensions(slice);
-      // Skip tiny icons, thumbnails, and decorative strips.
-      if (dims && dims.width >= 220 && dims.height >= 220) {
-        const aspect = dims.width / dims.height;
-        if (aspect >= 0.4 && aspect <= 2.6) {
-          idx++;
-          const outFile = path.join(outDir, `pdf-img-${String(idx).padStart(2, "0")}.jpg`);
-          fs.writeFileSync(outFile, slice);
-          results.push({
-            path: outFile,
-            width: dims.width,
-            height: dims.height,
-            pixels: dims.width * dims.height,
-            bytes: slice.length
-          });
-        }
+    let jpegBuf = rawStream;
+    if (hasFlate) {
+      try {
+        jpegBuf = zlib.inflateSync(rawStream);
+      } catch {
+        continue;
       }
-      pos = end;
-    } else {
-      pos = start + 3;
+    }
+
+    const dims = parseJpegDimensions(jpegBuf);
+    if (!dims || dims.width < 220 || dims.height < 220) continue;
+
+    idx++;
+    const outFile = path.join(outDir, `pdf-img-${String(idx).padStart(2, "0")}.jpg`);
+    fs.writeFileSync(outFile, jpegBuf);
+    results.push({
+      path: outFile,
+      width: dims.width,
+      height: dims.height,
+      pixels: dims.width * dims.height,
+      bytes: jpegBuf.length,
+      encoding: hasFlate ? "flate+dct" : "dct",
+      page_order: idx
+    });
+  }
+
+  // Fallback raw JPEG stream scan if XObject dictionary uses indirect /Length references.
+  if (results.length === 0) {
+    let pos = 0;
+    while (pos < buf.length - 4) {
+      const start = buf.indexOf(Buffer.from([0xff, 0xd8, 0xff]), pos);
+      if (start === -1) break;
+
+      let cursor = start + 2;
+      let end = -1;
+      let valid = true;
+
+      while (cursor + 1 < buf.length) {
+        if (buf[cursor] !== 0xff) {
+          valid = false;
+          break;
+        }
+        while (cursor < buf.length && buf[cursor] === 0xff) cursor++;
+        if (cursor >= buf.length) break;
+        const marker = buf[cursor++];
+
+        if (marker === 0xd9) {
+          end = cursor;
+          break;
+        }
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+        if (marker === 0xda) {
+          if (cursor + 2 > buf.length) break;
+          cursor += buf.readUInt16BE(cursor);
+          while (cursor + 1 < buf.length) {
+            if (buf[cursor] === 0xff) {
+              const next = buf[cursor + 1];
+              if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) {
+                cursor += 2;
+                continue;
+              }
+              if (next === 0xff) {
+                cursor++;
+                continue;
+              }
+              break;
+            }
+            cursor++;
+          }
+          continue;
+        }
+        if (cursor + 2 > buf.length) {
+          valid = false;
+          break;
+        }
+        const segLen = buf.readUInt16BE(cursor);
+        if (segLen < 2 || cursor + segLen > buf.length) {
+          valid = false;
+          break;
+        }
+        cursor += segLen;
+      }
+
+      if (valid && end > start + 2048) {
+        const slice = buf.subarray(start, end);
+        const dims = parseJpegDimensions(slice);
+        if (dims && dims.width >= 220 && dims.height >= 220) {
+          const aspect = dims.width / dims.height;
+          if (aspect >= 0.4 && aspect <= 2.6) {
+            idx++;
+            const outFile = path.join(outDir, `pdf-img-${String(idx).padStart(2, "0")}.jpg`);
+            fs.writeFileSync(outFile, slice);
+            results.push({
+              path: outFile,
+              width: dims.width,
+              height: dims.height,
+              pixels: dims.width * dims.height,
+              bytes: slice.length,
+              encoding: "raw-jpeg",
+              page_order: idx
+            });
+          }
+        }
+        pos = end;
+      } else {
+        pos = start + 3;
+      }
     }
   }
 
@@ -144,7 +194,6 @@ function extractPdfJpegs(pdfPath, outDir) {
 }
 
 function extractDocxMedia(docxPath, outDir) {
-  // Use PowerShell ZipFile to extract word/media/* cleanly on Windows.
   const ps = `
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [System.IO.Compression.ZipFile]::OpenRead($args[0])
@@ -184,7 +233,8 @@ function extractDocxMedia(docxPath, outDir) {
         width: dims?.width ?? null,
         height: dims?.height ?? null,
         pixels: dims ? dims.width * dims.height : buf.length,
-        bytes: buf.length
+        bytes: buf.length,
+        encoding: "docx-media"
       });
     }
   }
@@ -206,13 +256,17 @@ function main() {
   const ext = path.extname(sourcePath).toLowerCase();
   let images = [];
   if (ext === ".pdf") {
-    images = extractPdfJpegs(sourcePath, outDir);
+    images = extractPdfImageObjects(sourcePath, outDir);
   } else if (ext === ".docx") {
     images = extractDocxMedia(sourcePath, outDir);
   }
 
-  images.sort((a, b) => (b.pixels || 0) - (a.pixels || 0) || b.bytes - a.bytes);
-  console.log(JSON.stringify({ source: sourcePath, count: images.length, images }, null, 2));
+  // Keep page order when all images are full scanned pages; otherwise largest-first.
+  const allFullPageScans = images.length > 0 && images.every((img) => img.encoding === "flate+dct");
+  if (!allFullPageScans) {
+    images.sort((a, b) => (b.pixels || 0) - (a.pixels || 0) || b.bytes - a.bytes);
+  }
+  console.log(JSON.stringify({ source: sourcePath, count: images.length, full_page_scan: allFullPageScans, images }, null, 2));
 }
 
 main();

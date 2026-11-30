@@ -100,7 +100,9 @@ All helper scripts live beside this file in `scripts/`:
      ```powershell
      node "C:\Users\emily\.gemini\config\skills\recipe-scanner\scripts\extract-media.mjs" "<full-path>" "<scratch-dir>"
      ```
-     If candidate images are returned, inspect the top candidate(s) with `read_file` to verify it is the finished dish photo (not a logo, QR code, or step-only prep thumbnail—on HelloFresh PDFs, pick the main hero finished-dish image!). If usable, pass it directly to `optimize-image.ps1` and set `"image_source": "pdf"` (or `"docx"`).
+     - If standalone dish images are returned (`full_page_scan: false`), inspect the top candidate(s) with `read_file` to verify it is the finished dish photo (not a logo or QR code).
+     - If `full_page_scan: true` (such as Ricoh-scanned **HelloFresh** cards in `Hello Fresh\`), Page 1 (`pdf-img-01.jpg`) is a full-bleed scanned card containing a large hero dish photo (typically rotated 90° CCW). Inspect Page 1, note its orientation and plate bounding box, and pass `-Rotate 90` (or `0`/`180`/`270` as needed) plus `-Crop "w:h:x:y"` to `optimize-image.ps1` so ONLY the clean plated dish photo is cropped (zero borders, zero text, zero HelloFresh logo). Always inspect the resulting `.webp` with `read_file` to verify a clean crop!
+     - Set `"image_source": "pdf"` (or `"docx"`). Tag recipes from `Hello Fresh\` with `"HelloFresh"`.
 
    - **Tier 2 — Source website URL inside the recipe:**
      If Tier 1 found no usable finished-dish photo AND the recipe text or document hyperlinks include a source recipe URL (save it in `"source_url"`), run:
