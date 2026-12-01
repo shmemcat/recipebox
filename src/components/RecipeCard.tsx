@@ -26,6 +26,7 @@ export function RecipeCard({
   const timeLabel = formatDuration(recipe.total_minutes);
   const hasHelloFresh = tags.includes("HelloFresh");
   const hasTikTok = tags.includes("TikTok");
+  const hasFreezerMeals = tags.includes("Freezer Meals");
   const hasToTry = tags.includes("To Try");
 
   return (
@@ -182,6 +183,19 @@ export function RecipeCard({
                 }}
               >
                 TikTok
+              </span>
+            )}
+
+            {hasFreezerMeals && (
+              <span
+                className="rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                style={{
+                  borderColor: "var(--border-strong)",
+                  backgroundColor: "var(--bg)",
+                  color: "var(--text-muted)"
+                }}
+              >
+                Freezer Meals
               </span>
             )}
 

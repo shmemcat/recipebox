@@ -46,7 +46,7 @@ const CATEGORY_ORDER = [
   "Sauce & Staple"
 ];
 
-const FEATURED_TAGS = ["HelloFresh", "TikTok", "To Try"];
+const FEATURED_TAGS = ["HelloFresh", "TikTok", "Freezer Meals", "To Try"];
 
 export default function App() {
   const [theme, setTheme] = useState<"light" | "dark">(getInitialTheme);
@@ -311,7 +311,7 @@ export default function App() {
     return Array.from(new Set(scoped.map((r) => r.genre))).sort();
   }, [recipes, activeCategory]);
 
-  // Featured tags (HelloFresh, TikTok, To Try) + top shared tags.
+  // Featured tags (HelloFresh, TikTok, Freezer Meals, To Try) + top shared tags.
   const availableTags = useMemo(() => {
     const scoped =
       activeCategory === "All"
