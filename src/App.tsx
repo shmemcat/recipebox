@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RecipeDetail, RecipeIndex } from "./types";
 import { fetchRecipeDetail, fetchRecipeIndex } from "./lib/library";
 import { Header } from "./components/Header";
@@ -70,6 +70,11 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(getHashRecipeId);
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  const listScrollYRef = useRef(0);
+  const selectedIdRef = useRef<string | null>(selectedId);
+  selectedIdRef.current = selectedId;
+  const prevSelectedIdRef = useRef<string | null>(selectedId);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -222,12 +227,42 @@ export default function App() {
   }, [loadIndex]);
 
   useEffect(() => {
-    const onHashChange = () => {
-      setSelectedId(getHashRecipeId());
+    if (!("scrollRestoration" in window.history)) return;
+    const previous = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
+    return () => {
+      window.history.scrollRestoration = previous;
     };
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
+
+  useEffect(() => {
+    const syncFromLocation = () => {
+      const nextId = getHashRecipeId();
+      if (nextId === selectedIdRef.current) return;
+      if (!selectedIdRef.current && nextId) {
+        listScrollYRef.current = window.scrollY;
+      }
+      selectedIdRef.current = nextId;
+      setSelectedId(nextId);
+    };
+    window.addEventListener("popstate", syncFromLocation);
+    window.addEventListener("hashchange", syncFromLocation);
+    return () => {
+      window.removeEventListener("popstate", syncFromLocation);
+      window.removeEventListener("hashchange", syncFromLocation);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const prevId = prevSelectedIdRef.current;
+    prevSelectedIdRef.current = selectedId;
+
+    if (selectedId && selectedId !== prevId) {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+    } else if (!selectedId && prevId) {
+      window.scrollTo({ top: listScrollYRef.current, left: 0, behavior: "instant" as ScrollBehavior });
+    }
+  }, [selectedId]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -240,7 +275,6 @@ export default function App() {
       .then((detail) => {
         if (!cancelled) {
           setSelectedRecipe(detail);
-          window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
         }
       })
       .catch((err) => {
@@ -271,14 +305,24 @@ export default function App() {
   };
 
   const openRecipe = (id: string) => {
-    window.location.hash = `recipe/${encodeURIComponent(id)}`;
+    if (!selectedIdRef.current) {
+      listScrollYRef.current = window.scrollY;
+    }
+    selectedIdRef.current = id;
+    window.history.pushState({ fromList: true }, "", `#recipe/${encodeURIComponent(id)}`);
     setSelectedId(id);
   };
 
   const goHome = () => {
-    if (window.location.hash) {
-      window.history.pushState("", document.title, window.location.pathname + window.location.search);
+    if (!selectedIdRef.current) return;
+    if (window.history.state?.fromList) {
+      window.history.back();
+      return;
     }
+    if (window.location.hash) {
+      window.history.pushState(null, "", window.location.pathname + window.location.search);
+    }
+    selectedIdRef.current = null;
     setSelectedId(null);
   };
 
@@ -423,8 +467,8 @@ export default function App() {
         showSearch={!selectedId}
       />
 
-      {selectedId ? (
-        detailLoading || !selectedRecipe ? (
+      {selectedId &&
+        (detailLoading || !selectedRecipe ? (
           <div className="mx-auto max-w-5xl px-5 py-20 text-center text-sm" style={{ color: "var(--text-muted)" }}>
             {error ? error : "Loading recipe..."}
           </div>
@@ -439,9 +483,9 @@ export default function App() {
             onBack={goHome}
             cacheBust={cacheBust}
           />
-        )
-      ) : (
-        <main className="pb-20">
+        ))}
+
+      <main className={selectedId ? "hidden" : "pb-20"} hidden={Boolean(selectedId)}>
           <FilterBar
             categories={categories}
             activeCategory={activeCategory}
@@ -556,8 +600,7 @@ export default function App() {
               </div>
             )}
           </section>
-        </main>
-      )}
+      </main>
 
       {toast && (
         <div
