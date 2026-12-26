@@ -158,16 +158,25 @@ export class GitSyncManager {
     });
   }
 
-  scheduleCommit(note: string, immediate = false): void {
+  scheduleCommit(
+    note: string,
+    options?: boolean | { immediate?: boolean; debounceMs?: number }
+  ): void {
     if (!this.autoCommit || !this.isGitRepo()) return;
     this.pendingNotes.push(note);
+
+    const immediate = typeof options === "boolean" ? options : Boolean(options?.immediate);
+    const delayMs =
+      typeof options === "object" && options.debounceMs !== undefined
+        ? options.debounceMs
+        : this.debounceMs;
 
     if (this.flushTimer) {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
 
-    if (immediate || this.debounceMs <= 0) {
+    if (immediate || delayMs <= 0) {
       void this.flush();
       return;
     }
@@ -175,7 +184,7 @@ export class GitSyncManager {
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       void this.flush();
-    }, this.debounceMs);
+    }, delayMs);
   }
 
   async flush(): Promise<void> {

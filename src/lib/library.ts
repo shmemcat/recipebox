@@ -98,3 +98,47 @@ export async function saveToTry(id: string, active: boolean): Promise<{ ok: bool
   }
   return (await res.json()) as { ok: boolean; tags: string[] };
 }
+
+export interface EditableRecipePatch {
+  title?: string;
+  subtitle?: string;
+  category?: string;
+  genre?: string;
+  tags?: string[];
+  prep_minutes?: number | null;
+  cook_minutes?: number | null;
+  servings?: { amount: number | null; unit: string | null } | null;
+  ingredients?: RecipeDetail["ingredients"];
+  steps?: string[];
+  notes?: string[];
+  handwriting_warnings?: string[];
+  source_url?: string | null;
+}
+
+export async function saveRecipeEdits(
+  id: string,
+  patch: EditableRecipePatch,
+  options?: { commitNow?: boolean; keepalive?: boolean }
+): Promise<{ ok: boolean; recipe: RecipeDetail }> {
+  const body: Record<string, unknown> = { ...patch };
+  if (options?.commitNow) {
+    body.commitNow = true;
+  }
+  const res = await fetch(`/api/recipes/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    keepalive: options?.keepalive
+  });
+  if (!res.ok) {
+    let detail = `Failed to save recipe (${res.status})`;
+    try {
+      const errJson = (await res.json()) as { error?: string };
+      if (errJson.error) detail = errJson.error;
+    } catch {
+      // Ignore non-JSON error bodies
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as { ok: boolean; recipe: RecipeDetail };
+}

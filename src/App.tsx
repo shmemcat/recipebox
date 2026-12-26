@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { RecipeDetail, RecipeIndex } from "./types";
+import type { RecipeDetail, RecipeIndex, RecipeSummary } from "./types";
 import {
+  cookbookAssetUrl,
   fetchRecipeDetail,
   fetchRecipeIndex,
   fetchServerState,
@@ -12,6 +13,7 @@ import { Header } from "./components/Header";
 import { FilterBar, type TagFilterState } from "./components/FilterBar";
 import { RecipeCard } from "./components/RecipeCard";
 import { RecipeDetailView } from "./components/RecipeDetailView";
+import { RecipeEditorView } from "./components/RecipeEditorView";
 
 function getHashRecipeId(): string | null {
   const hash = window.location.hash;
@@ -30,6 +32,42 @@ function getInitialTheme(): "light" | "dark" {
 
 function applyToTryFlag(tags: string[], active: boolean): string[] {
   return active ? Array.from(new Set(["To Try", ...tags])) : tags.filter((t) => t !== "To Try");
+}
+
+function detailToSummary(detail: RecipeDetail): RecipeSummary {
+  const prep = typeof detail.prep_minutes === "number" ? detail.prep_minutes : null;
+  const cook = typeof detail.cook_minutes === "number" ? detail.cook_minutes : null;
+  const total = prep !== null || cook !== null ? (prep || 0) + (cook || 0) : null;
+  const ingredientNames = Array.from(
+    new Set(
+      detail.ingredients
+        .flatMap((g) => g.items.map((item) => item.item.trim()))
+        .filter(Boolean)
+    )
+  );
+  return {
+    id: detail.id,
+    title: detail.title,
+    subtitle: detail.subtitle || "",
+    category: detail.category,
+    genre: detail.genre,
+    tags: detail.tags,
+    prep_minutes: prep,
+    cook_minutes: cook,
+    total_minutes: total,
+    servings: detail.servings,
+    image: detail.image,
+    image_source: detail.image_source,
+    source_url: detail.source_url,
+    source_file: detail.source_file,
+    preview_file: detail.preview_file,
+    source_hash: detail.source_hash,
+    source_format: detail.source_format,
+    scanned_at: detail.scanned_at,
+    ingredient_names: ingredientNames,
+    has_warnings: detail.handwriting_warnings.length > 0,
+    favorite: Boolean(detail.favorite)
+  };
 }
 
 const CATEGORY_ORDER = [
@@ -66,6 +104,8 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(getHashRecipeId);
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [startingEdit, setStartingEdit] = useState(false);
 
   const listScrollYRef = useRef(0);
   const selectedIdRef = useRef<string | null>(selectedId);
@@ -253,13 +293,13 @@ export default function App() {
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && !isEditing) {
         void syncServerStateIntoView();
       }
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [syncServerStateIntoView]);
+  }, [syncServerStateIntoView, isEditing]);
 
   useEffect(() => {
     if (!("scrollRestoration" in window.history)) return;
@@ -300,6 +340,7 @@ export default function App() {
   }, [selectedId]);
 
   useEffect(() => {
+    setIsEditing(false);
     if (!selectedId) {
       setSelectedRecipe(null);
       return;
@@ -350,6 +391,7 @@ export default function App() {
 
   const goHome = () => {
     if (!selectedIdRef.current) return;
+    setIsEditing(false);
     if (window.history.state?.fromList) {
       window.history.back();
       return;
@@ -360,6 +402,39 @@ export default function App() {
     selectedIdRef.current = null;
     setSelectedId(null);
   };
+
+  const handleStartEdit = useCallback(async () => {
+    if (!selectedRecipe) return;
+    setStartingEdit(true);
+    try {
+      const fresh = await fetchRecipeDetail(selectedRecipe.id, true);
+      setSelectedRecipe(fresh);
+      setIsEditing(true);
+    } catch {
+      // Fallback to already-loaded recipe if network hiccups briefly.
+      setIsEditing(true);
+    } finally {
+      setStartingEdit(false);
+    }
+  }, [selectedRecipe]);
+
+  const handleRecipeSaved = useCallback((updated: RecipeDetail) => {
+    setSelectedRecipe(updated);
+    const summary = detailToSummary(updated);
+    setIndexData((prev) => {
+      if (!prev) return prev;
+      const nextRecipes = prev.recipes
+        .map((r) => (r.id === updated.id ? summary : r))
+        .sort((a, b) => a.title.localeCompare(b.title));
+      return {
+        ...prev,
+        generated_at: new Date().toISOString(),
+        categories: Array.from(new Set(nextRecipes.map((r) => r.category))).sort(),
+        genres: Array.from(new Set(nextRecipes.map((r) => r.genre))).sort(),
+        recipes: nextRecipes
+      };
+    });
+  }, []);
 
   const recipes = indexData?.recipes ?? [];
 
@@ -501,6 +576,19 @@ export default function App() {
           <div className="mx-auto max-w-5xl px-5 py-20 text-center text-sm" style={{ color: "var(--text-muted)" }}>
             {error ? error : "Loading recipe..."}
           </div>
+        ) : isEditing ? (
+          <RecipeEditorView
+            recipe={selectedRecipe}
+            imageUrl={cookbookAssetUrl(selectedRecipe.image, cacheBust)}
+            availableCategories={indexData?.categories ?? CATEGORY_ORDER}
+            availableGenres={indexData?.genres ?? []}
+            suggestedTags={availableTags.map((t) => t.name)}
+            onSaved={handleRecipeSaved}
+            onDone={() => {
+              setIsEditing(false);
+              showToast(`Saved ${selectedRecipe.title}`);
+            }}
+          />
         ) : (
           <RecipeDetailView
             recipe={selectedRecipe}
@@ -509,6 +597,8 @@ export default function App() {
             isFavorite={Boolean(selectedRecipe.favorite)}
             onToggleFavorite={(id, title) => void handleToggleFavorite(id, title, selectedRecipe.favorite)}
             onToggleToTry={(id, title, active) => void handleToggleToTry(id, title, active)}
+            onStartEdit={() => void handleStartEdit()}
+            startingEdit={startingEdit}
             onBack={goHome}
             cacheBust={cacheBust}
           />

@@ -17,6 +17,7 @@ const GIT_TOKEN = process.env.RECIPEBOX_GIT_TOKEN || "";
 const GIT_AUTHOR_NAME = process.env.RECIPEBOX_GIT_AUTHOR_NAME || "Recipebox";
 const GIT_AUTHOR_EMAIL = process.env.RECIPEBOX_GIT_AUTHOR_EMAIL || "recipebox@nuttynet";
 const GIT_DEBOUNCE_MS = Number.parseInt(process.env.RECIPEBOX_GIT_DEBOUNCE_MS || "2000", 10);
+const EDIT_GIT_DEBOUNCE_MS = Number.parseInt(process.env.RECIPEBOX_EDIT_GIT_DEBOUNCE_MS || "15000", 10);
 const GIT_AUTOCOMMIT = process.env.RECIPEBOX_GIT_AUTOCOMMIT !== "0";
 const SYNC_INTERVAL_MS = Number.parseInt(process.env.RECIPEBOX_SYNC_INTERVAL_MS || "120000", 10);
 const SERVE_LIBRARY = process.env.SERVE_LIBRARY === "1";
@@ -208,9 +209,28 @@ async function main(): Promise<void> {
           return;
         }
         const body = await readJsonBody(req);
-        const updated = await gitSync.enqueue(() => store.updateRecipe(slug, body));
-        gitSync.scheduleCommit(`edit: ${slug}`, true);
-        sendJson(res, 200, { ok: true, recipe: updated });
+        const commitNow = body.commitNow === true;
+        const { commitNow: _ignored, ...patch } = body;
+        const hasEditableFields = Object.keys(patch).length > 0;
+
+        let recipe = await gitSync.enqueue(() => {
+          if (hasEditableFields) {
+            return store.updateRecipe(slug, patch);
+          }
+          const existing = store.readRecipe(slug);
+          if (!existing) throw new NotFoundError(`Recipe not found: ${slug}`);
+          return existing;
+        });
+
+        if (hasEditableFields) {
+          gitSync.scheduleCommit(`edit: ${slug}`, {
+            immediate: commitNow,
+            debounceMs: Number.isFinite(EDIT_GIT_DEBOUNCE_MS) ? EDIT_GIT_DEBOUNCE_MS : 15000
+          });
+        } else if (commitNow) {
+          void gitSync.flush();
+        }
+        sendJson(res, 200, { ok: true, recipe });
         return;
       }
 

@@ -103,7 +103,16 @@ function localLibraryPlugin(): Plugin {
       }
       try {
         const parsed = JSON.parse((await readBody(req)) || "{}");
-        const recipe = store.updateRecipe(slug, parsed);
+        const { commitNow: _ignored, ...patch } = parsed;
+        const recipe =
+          Object.keys(patch).length > 0
+            ? store.updateRecipe(slug, patch)
+            : store.readRecipe(slug);
+        if (!recipe) {
+          res.statusCode = 404;
+          res.end("Recipe not found");
+          return;
+        }
         res.setHeader("Content-Type", "application/json; charset=utf-8");
         res.end(JSON.stringify({ ok: true, recipe }));
       } catch (err) {

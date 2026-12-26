@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Flame,
   Heart,
+  Pencil,
   Printer,
   RotateCcw,
   Users,
@@ -25,6 +26,8 @@ interface RecipeDetailViewProps {
   isFavorite: boolean;
   onToggleFavorite: (id: string, title: string) => void;
   onToggleToTry: (id: string, title: string, active: boolean) => void;
+  onStartEdit: () => void;
+  startingEdit?: boolean;
   onBack: () => void;
   cacheBust?: string;
 }
@@ -38,6 +41,8 @@ export function RecipeDetailView({
   isFavorite,
   onToggleFavorite,
   onToggleToTry,
+  onStartEdit,
+  startingEdit = false,
   onBack,
   cacheBust
 }: RecipeDetailViewProps) {
@@ -150,6 +155,21 @@ export function RecipeDetailView({
               Source Site
             </a>
           )}
+
+          <button
+            type="button"
+            onClick={onStartEdit}
+            disabled={startingEdit}
+            className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors hover:opacity-85 disabled:opacity-60"
+            style={{
+              borderColor: "var(--border-strong)",
+              backgroundColor: "var(--surface)",
+              color: "var(--text)"
+            }}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            {startingEdit ? "Opening…" : "Edit"}
+          </button>
 
           <button
             type="button"
