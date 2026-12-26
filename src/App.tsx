@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RecipeDetail, RecipeIndex } from "./types";
-import { fetchRecipeDetail, fetchRecipeIndex } from "./lib/library";
+import {
+  fetchRecipeDetail,
+  fetchRecipeIndex,
+  fetchServerState,
+  saveFavorite,
+  saveToTry,
+  triggerServerSync
+} from "./lib/library";
 import { Header } from "./components/Header";
 import { FilterBar, type TagFilterState } from "./components/FilterBar";
 import { RecipeCard } from "./components/RecipeCard";
@@ -21,16 +28,8 @@ function getInitialTheme(): "light" | "dark" {
   return "light";
 }
 
-const TO_TRY_STORAGE_KEY = "recipebox-to-try-overrides";
-const FAVORITES_STORAGE_KEY = "recipebox-favorite-overrides";
-
-function loadBoolMap(key: string): Record<string, boolean> {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
-  } catch {
-    return {};
-  }
+function applyToTryFlag(tags: string[], active: boolean): string[] {
+  return active ? Array.from(new Set(["To Try", ...tags])) : tags.filter((t) => t !== "To Try");
 }
 
 const CATEGORY_ORDER = [
@@ -62,10 +61,7 @@ export default function App() {
   const [activeGenre, setActiveGenre] = useState("All");
   const [tagFilters, setTagFilters] = useState<Record<string, TagFilterState>>({});
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [toTryOverrides, setToTryOverrides] = useState<Record<string, boolean>>(() => loadBoolMap(TO_TRY_STORAGE_KEY));
-  const [favoriteOverrides, setFavoriteOverrides] = useState<Record<string, boolean>>(() =>
-    loadBoolMap(FAVORITES_STORAGE_KEY)
-  );
+  const [recentlyRemovedToTry, setRecentlyRemovedToTry] = useState<Record<string, boolean>>({});
 
   const [selectedId, setSelectedId] = useState<string | null>(getHashRecipeId);
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeDetail | null>(null);
@@ -83,65 +79,38 @@ export default function App() {
     }, 2800);
   }, []);
 
-  const getEffectiveTags = useCallback(
-    (id: string, baseTags: string[]): string[] => {
-      const override = toTryOverrides[id];
-      if (override === false) {
-        return baseTags.filter((t) => t !== "To Try");
-      }
-      if (override === true && !baseTags.includes("To Try")) {
-        return ["To Try", ...baseTags];
-      }
-      return baseTags;
-    },
-    [toTryOverrides]
-  );
-
-  const isRecipeFavorite = useCallback(
-    (id: string, baseFavorite?: boolean): boolean => {
-      const override = favoriteOverrides[id];
-      return override !== undefined ? override : Boolean(baseFavorite);
-    },
-    [favoriteOverrides]
-  );
-
   const handleToggleFavorite = useCallback(
-    async (id: string, title: string, baseFavorite?: boolean) => {
-      const nextFav = !isRecipeFavorite(id, baseFavorite);
-      setFavoriteOverrides((prev) => {
-        const next = { ...prev, [id]: nextFav };
-        try {
-          localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // Ignore storage quota errors
-        }
-        return next;
-      });
+    async (id: string, title: string, currentFavorite?: boolean) => {
+      const prevFav = Boolean(currentFavorite);
+      const nextFav = !prevFav;
 
+      setIndexData((prev) =>
+        prev
+          ? {
+              ...prev,
+              recipes: prev.recipes.map((r) => (r.id === id ? { ...r, favorite: nextFav } : r))
+            }
+          : prev
+      );
+      setSelectedRecipe((prev) => (prev && prev.id === id ? { ...prev, favorite: nextFav } : prev));
       showToast(nextFav ? `Saved ${title} to Favorites` : `Removed ${title} from Favorites`);
 
       try {
-        const res = await fetch(`/api/recipes/${encodeURIComponent(id)}/favorite`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ favorite: nextFav })
-        });
-        if (res.ok) {
-          setIndexData((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  recipes: prev.recipes.map((r) => (r.id === id ? { ...r, favorite: nextFav } : r))
-                }
-              : prev
-          );
-          setSelectedRecipe((prev) => (prev && prev.id === id ? { ...prev, favorite: nextFav } : prev));
-        }
+        await saveFavorite(id, nextFav);
       } catch {
-        // Read-only static host (nuttybox): localStorage override already applied.
+        setIndexData((prev) =>
+          prev
+            ? {
+                ...prev,
+                recipes: prev.recipes.map((r) => (r.id === id ? { ...r, favorite: prevFav } : r))
+              }
+            : prev
+        );
+        setSelectedRecipe((prev) => (prev && prev.id === id ? { ...prev, favorite: prevFav } : prev));
+        showToast("Couldn’t save favorite — check connection");
       }
     },
-    [isRecipeFavorite, showToast]
+    [showToast]
   );
 
   const cycleTagFilter = useCallback((tag: string) => {
@@ -161,44 +130,87 @@ export default function App() {
 
   const handleToggleToTry = useCallback(
     async (id: string, title: string, active: boolean) => {
-      setToTryOverrides((prev) => {
-        const next = { ...prev, [id]: active };
-        try {
-          localStorage.setItem(TO_TRY_STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // Ignore storage quota errors
-        }
-        return next;
-      });
+      let prevIndexTags: string[] | null = null;
+      let prevDetailTags: string[] | null = null;
 
+      setIndexData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          recipes: prev.recipes.map((r) => {
+            if (r.id !== id) return r;
+            prevIndexTags = r.tags;
+            return { ...r, tags: applyToTryFlag(r.tags, active) };
+          })
+        };
+      });
+      setSelectedRecipe((prev) => {
+        if (!prev || prev.id !== id) return prev;
+        prevDetailTags = prev.tags;
+        return { ...prev, tags: applyToTryFlag(prev.tags, active) };
+      });
+      setRecentlyRemovedToTry((prev) => ({ ...prev, [id]: !active }));
       showToast(active ? `Restored "To Try" on ${title}` : `Removed "To Try" from ${title}`);
 
       try {
-        const res = await fetch(`/api/recipes/${encodeURIComponent(id)}/to-try`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ active })
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { tags?: string[] };
-          if (Array.isArray(data.tags)) {
-            setIndexData((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    recipes: prev.recipes.map((r) => (r.id === id ? { ...r, tags: data.tags! } : r))
-                  }
-                : prev
-            );
-            setSelectedRecipe((prev) => (prev && prev.id === id ? { ...prev, tags: data.tags! } : prev));
-          }
+        const data = await saveToTry(id, active);
+        if (Array.isArray(data.tags)) {
+          setIndexData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  recipes: prev.recipes.map((r) => (r.id === id ? { ...r, tags: data.tags } : r))
+                }
+              : prev
+          );
+          setSelectedRecipe((prev) => (prev && prev.id === id ? { ...prev, tags: data.tags } : prev));
         }
       } catch {
-        // Read-only static host (nuttybox): localStorage override already applied cleanly.
+        if (prevIndexTags) {
+          const rollbackTags = prevIndexTags;
+          setIndexData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  recipes: prev.recipes.map((r) => (r.id === id ? { ...r, tags: rollbackTags } : r))
+                }
+              : prev
+          );
+        }
+        if (prevDetailTags) {
+          const rollbackTags = prevDetailTags;
+          setSelectedRecipe((prev) => (prev && prev.id === id ? { ...prev, tags: rollbackTags } : prev));
+        }
+        setRecentlyRemovedToTry((prev) => ({ ...prev, [id]: active }));
+        showToast("Couldn’t save change — check connection");
       }
     },
     [showToast]
   );
+
+  const syncServerStateIntoView = useCallback(async () => {
+    const state = await fetchServerState();
+    if (!state) return;
+    setIndexData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        recipes: prev.recipes.map((r) => ({
+          ...r,
+          favorite: Boolean(state.favorites[r.id]),
+          tags: applyToTryFlag(r.tags, Boolean(state.to_try[r.id]))
+        }))
+      };
+    });
+    setSelectedRecipe((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        favorite: Boolean(state.favorites[prev.id]),
+        tags: applyToTryFlag(prev.tags, Boolean(state.to_try[prev.id]))
+      };
+    });
+  }, []);
 
   const loadIndex = useCallback(
     async (manual = false) => {
@@ -206,11 +218,24 @@ export default function App() {
         if (manual) setRefreshing(true);
         else setLoading(true);
         setError(null);
-        const data = await fetchRecipeIndex(manual);
-        setIndexData(data);
+        if (manual) {
+          await triggerServerSync();
+        }
+        const [data, state] = await Promise.all([fetchRecipeIndex(manual), fetchServerState()]);
+        const merged: RecipeIndex = state
+          ? {
+              ...data,
+              recipes: data.recipes.map((r) => ({
+                ...r,
+                favorite: Boolean(state.favorites[r.id]),
+                tags: applyToTryFlag(r.tags, Boolean(state.to_try[r.id]))
+              }))
+            }
+          : data;
+        setIndexData(merged);
         if (manual) {
           setCacheBust(String(Date.now()));
-          showToast(`Library synced · ${data.count} ${data.count === 1 ? "recipe" : "recipes"}`);
+          showToast(`Library synced · ${merged.count} ${merged.count === 1 ? "recipe" : "recipes"}`);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load recipe library");
@@ -225,6 +250,16 @@ export default function App() {
   useEffect(() => {
     void loadIndex(false);
   }, [loadIndex]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void syncServerStateIntoView();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [syncServerStateIntoView]);
 
   useEffect(() => {
     if (!("scrollRestoration" in window.history)) return;
@@ -364,7 +399,7 @@ export default function App() {
 
     const counts = new Map<string, number>();
     for (const r of scoped) {
-      for (const tag of getEffectiveTags(r.id, r.tags)) {
+      for (const tag of r.tags) {
         counts.set(tag, (counts.get(tag) || 0) + 1);
       }
     }
@@ -384,7 +419,7 @@ export default function App() {
       .map(([name, count]) => ({ name, count }));
 
     return [...result, ...extra];
-  }, [recipes, activeCategory, getEffectiveTags, tagFilters]);
+  }, [recipes, activeCategory, tagFilters]);
 
   useEffect(() => {
     if (activeGenre !== "All" && !genresForCategory.includes(activeGenre)) {
@@ -392,10 +427,7 @@ export default function App() {
     }
   }, [activeGenre, genresForCategory]);
 
-  const favoritesCount = useMemo(
-    () => recipes.filter((r) => isRecipeFavorite(r.id, r.favorite)).length,
-    [recipes, isRecipeFavorite]
-  );
+  const favoritesCount = useMemo(() => recipes.filter((r) => Boolean(r.favorite)).length, [recipes]);
 
   const filteredRecipes = useMemo(() => {
     const terms = query
@@ -412,14 +444,13 @@ export default function App() {
       .map(([tag]) => tag);
 
     return recipes.filter((r) => {
-      const effectiveTags = getEffectiveTags(r.id, r.tags);
-      if (favoritesOnly && !isRecipeFavorite(r.id, r.favorite)) return false;
+      if (favoritesOnly && !r.favorite) return false;
       if (activeCategory !== "All" && r.category !== activeCategory) return false;
       if (activeGenre !== "All" && r.genre !== activeGenre) return false;
-      if (includedTags.length > 0 && !includedTags.every((t) => effectiveTags.includes(t))) {
+      if (includedTags.length > 0 && !includedTags.every((t) => r.tags.includes(t))) {
         return false;
       }
-      if (excludedTags.length > 0 && excludedTags.some((t) => effectiveTags.includes(t))) {
+      if (excludedTags.length > 0 && excludedTags.some((t) => r.tags.includes(t))) {
         return false;
       }
       if (terms.length === 0) return true;
@@ -429,7 +460,7 @@ export default function App() {
         r.subtitle,
         r.category,
         r.genre,
-        ...effectiveTags,
+        ...r.tags,
         ...r.ingredient_names
       ]
         .join(" ")
@@ -437,15 +468,13 @@ export default function App() {
 
       return terms.every((term) => haystack.includes(term));
     });
-  }, [recipes, favoritesOnly, isRecipeFavorite, activeCategory, activeGenre, tagFilters, query, getEffectiveTags]);
+  }, [recipes, favoritesOnly, activeCategory, activeGenre, tagFilters, query]);
 
-  const selectedEffectiveTags = selectedRecipe
-    ? getEffectiveTags(selectedRecipe.id, selectedRecipe.tags)
-    : [];
+  const selectedEffectiveTags = selectedRecipe ? selectedRecipe.tags : [];
   const selectedToTryRemoved = Boolean(
     selectedRecipe &&
       !selectedEffectiveTags.includes("To Try") &&
-      (selectedRecipe.source_file?.startsWith("To Try/") || toTryOverrides[selectedRecipe.id] === false)
+      (selectedRecipe.source_file?.startsWith("To Try/") || recentlyRemovedToTry[selectedRecipe.id])
   );
   const hasActiveFilters =
     Boolean(query) ||
@@ -477,7 +506,7 @@ export default function App() {
             recipe={selectedRecipe}
             effectiveTags={selectedEffectiveTags}
             toTryRemoved={selectedToTryRemoved}
-            isFavorite={isRecipeFavorite(selectedRecipe.id, selectedRecipe.favorite)}
+            isFavorite={Boolean(selectedRecipe.favorite)}
             onToggleFavorite={(id, title) => void handleToggleFavorite(id, title, selectedRecipe.favorite)}
             onToggleToTry={(id, title, active) => void handleToggleToTry(id, title, active)}
             onBack={goHome}
@@ -589,8 +618,8 @@ export default function App() {
                   <RecipeCard
                     key={recipe.id}
                     recipe={recipe}
-                    tags={getEffectiveTags(recipe.id, recipe.tags)}
-                    isFavorite={isRecipeFavorite(recipe.id, recipe.favorite)}
+                    tags={recipe.tags}
+                    isFavorite={Boolean(recipe.favorite)}
                     onToggleFavorite={(id, title) => void handleToggleFavorite(id, title, recipe.favorite)}
                     onSelect={openRecipe}
                     onRemoveToTry={(id, title) => void handleToggleToTry(id, title, false)}

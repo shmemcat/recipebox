@@ -1,5 +1,5 @@
-const SHELL_CACHE = "recipebox-shell-v1";
-const DATA_CACHE = "recipebox-data-v1";
+const SHELL_CACHE = "recipebox-shell-v2";
+const DATA_CACHE = "recipebox-data-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -26,8 +26,11 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
 
-  // Network-first for library JSON so newly synced recipes show up immediately.
-  if (url.pathname.startsWith("/library/_cookbook/") && url.pathname.endsWith(".json")) {
+  // Never cache live API responses.
+  if (url.pathname.startsWith("/api/")) return;
+
+  // Network-first for library JSON so newly synced recipes and edits show up immediately.
+  if (url.pathname.startsWith("/library/") && url.pathname.endsWith(".json")) {
     event.respondWith(
       fetch(request)
         .then((response) => {
@@ -43,7 +46,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Cache-first for hashed static assets and dish photos.
-  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/library/_cookbook/images/")) {
+  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/library/images/")) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>

@@ -3,154 +3,137 @@ import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { CookbookStore, isValidSlug } from "./server/library";
 
-const DEFAULT_RECIPES_DIR = process.env.RECIPES_DIR || "D:\\My Documents\\Recipes";
+const DEFAULT_LIBRARY_DIR =
+  process.env.RECIPEBOX_LIBRARY_DIR || "D:\\My Documents\\Code\\recipebox-data";
 
 const MIME_TYPES: Record<string, string> = {
   ".json": "application/json; charset=utf-8",
   ".webp": "image/webp",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".pdf": "application/pdf",
-  ".txt": "text/plain; charset=utf-8",
-  ".md": "text/plain; charset=utf-8",
-  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  ".doc": "application/msword",
-  ".rtf": "application/rtf",
-  ".heif": "image/heif",
-  ".heic": "image/heic"
+  ".png": "image/png"
 };
 
+function readBody(req: any): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    req.on("data", (chunk: Buffer) => {
+      body += chunk.toString("utf8");
+    });
+    req.on("end", () => resolve(body));
+    req.on("error", reject);
+  });
+}
+
 /**
- * Mirrors nuttybox's Caddy /library/* route during local development by serving
- * the read-only Recipes folder directly from disk.
+ * Mirrors nuttybox's Caddy /library/* and /api/* routes during local development
+ * against the local Git cookbook checkout.
  */
 function localLibraryPlugin(): Plugin {
-  const rootDir = path.resolve(DEFAULT_RECIPES_DIR);
+  const rootDir = path.resolve(DEFAULT_LIBRARY_DIR);
+  const store = new CookbookStore(rootDir);
 
-  const middleware = (req: any, res: any, next: any) => {
+  const middleware = async (req: any, res: any, next: any) => {
     const rawUrl: string = req.url || "";
+    const pathname = rawUrl.split("?")[0];
 
-    // Optional local-dev endpoint so toggling Favorites on PC persists directly into _cookbook/.
-    const favMatch = rawUrl.match(/^\/api\/recipes\/([^/?]+)\/favorite$/);
+    if (pathname === "/api/state" && req.method === "GET") {
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      res.end(JSON.stringify(store.getState()));
+      return;
+    }
+
+    if (pathname === "/api/sync" && req.method === "POST") {
+      const state = store.getState();
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.end(JSON.stringify({ ok: true, count: state.count, generated_at: state.generated_at }));
+      return;
+    }
+
+    const favMatch = pathname.match(/^\/api\/recipes\/([^/]+)\/favorite$/);
     if (favMatch && req.method === "POST") {
       const slug = decodeURIComponent(favMatch[1]);
-      if (!/^[a-z0-9-]+$/i.test(slug)) {
+      if (!isValidSlug(slug)) {
         res.statusCode = 400;
         res.end("Invalid recipe id");
         return;
       }
-      let body = "";
-      req.on("data", (chunk: Buffer) => {
-        body += chunk.toString("utf8");
-      });
-      req.on("end", () => {
-        try {
-          const parsed = JSON.parse(body || "{}");
-          const favorite = Boolean(parsed.favorite);
-          const recipePath = path.join(rootDir, "_cookbook", "recipes", `${slug}.json`);
-          const indexPath = path.join(rootDir, "_cookbook", "index.json");
-          if (!fs.existsSync(recipePath)) {
-            res.statusCode = 404;
-            res.end("Recipe not found");
-            return;
-          }
-          const recipe = JSON.parse(fs.readFileSync(recipePath, "utf8"));
-          recipe.favorite = favorite;
-          fs.writeFileSync(recipePath, JSON.stringify(recipe, null, 2) + "\n", "utf8");
-
-          if (fs.existsSync(indexPath)) {
-            const indexData = JSON.parse(fs.readFileSync(indexPath, "utf8"));
-            if (Array.isArray(indexData.recipes)) {
-              for (const entry of indexData.recipes) {
-                if (entry.id === slug) entry.favorite = favorite;
-              }
-              indexData.generated_at = new Date().toISOString();
-              fs.writeFileSync(indexPath, JSON.stringify(indexData, null, 2) + "\n", "utf8");
-            }
-          }
-
-          res.setHeader("Content-Type", "application/json; charset=utf-8");
-          res.end(JSON.stringify({ ok: true, id: slug, favorite }));
-        } catch (err) {
-          res.statusCode = 500;
-          res.end(err instanceof Error ? err.message : "Failed to update favorite");
-        }
-      });
+      try {
+        const parsed = JSON.parse((await readBody(req)) || "{}");
+        const result = store.setFavorite(slug, Boolean(parsed.favorite));
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ ok: true, id: result.id, favorite: result.favorite }));
+      } catch (err) {
+        res.statusCode = 500;
+        res.end(err instanceof Error ? err.message : "Failed to update favorite");
+      }
       return;
     }
 
-    // Optional local-dev endpoint so removing/restoring "To Try" on PC persists directly into _cookbook/.
-    const tagMatch = rawUrl.match(/^\/api\/recipes\/([^/?]+)\/to-try$/);
+    const tagMatch = pathname.match(/^\/api\/recipes\/([^/]+)\/to-try$/);
     if (tagMatch && req.method === "POST") {
       const slug = decodeURIComponent(tagMatch[1]);
-      if (!/^[a-z0-9-]+$/i.test(slug)) {
+      if (!isValidSlug(slug)) {
         res.statusCode = 400;
         res.end("Invalid recipe id");
         return;
       }
-      let body = "";
-      req.on("data", (chunk: Buffer) => {
-        body += chunk.toString("utf8");
-      });
-      req.on("end", () => {
-        try {
-          const parsed = JSON.parse(body || "{}");
-          const active = Boolean(parsed.active);
-          const recipePath = path.join(rootDir, "_cookbook", "recipes", `${slug}.json`);
-          const indexPath = path.join(rootDir, "_cookbook", "index.json");
-          if (!fs.existsSync(recipePath)) {
-            res.statusCode = 404;
-            res.end("Recipe not found");
-            return;
-          }
-          const recipe = JSON.parse(fs.readFileSync(recipePath, "utf8"));
-          const currentTags: string[] = Array.isArray(recipe.tags) ? recipe.tags : [];
-          const nextTags = active
-            ? Array.from(new Set(["To Try", ...currentTags]))
-            : currentTags.filter((t) => t !== "To Try");
-          recipe.tags = nextTags;
-          const locked: string[] = Array.isArray(recipe.locked_fields) ? recipe.locked_fields : [];
-          if (!locked.includes("tags")) locked.push("tags");
-          recipe.locked_fields = locked;
-          fs.writeFileSync(recipePath, JSON.stringify(recipe, null, 2) + "\n", "utf8");
-
-          if (fs.existsSync(indexPath)) {
-            const indexData = JSON.parse(fs.readFileSync(indexPath, "utf8"));
-            if (Array.isArray(indexData.recipes)) {
-              for (const entry of indexData.recipes) {
-                if (entry.id === slug) entry.tags = nextTags;
-              }
-              indexData.generated_at = new Date().toISOString();
-              fs.writeFileSync(indexPath, JSON.stringify(indexData, null, 2) + "\n", "utf8");
-            }
-          }
-
-          res.setHeader("Content-Type", "application/json; charset=utf-8");
-          res.end(JSON.stringify({ ok: true, id: slug, tags: nextTags }));
-        } catch (err) {
-          res.statusCode = 500;
-          res.end(err instanceof Error ? err.message : "Failed to update tag");
-        }
-      });
+      try {
+        const parsed = JSON.parse((await readBody(req)) || "{}");
+        const result = store.setToTry(slug, Boolean(parsed.active));
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ ok: true, id: result.id, tags: result.tags }));
+      } catch (err) {
+        res.statusCode = 500;
+        res.end(err instanceof Error ? err.message : "Failed to update tag");
+      }
       return;
     }
 
-    if (!rawUrl.startsWith("/library/")) return next();
+    const recipeMatch = pathname.match(/^\/api\/recipes\/([^/]+)$/);
+    if (recipeMatch && req.method === "PUT") {
+      const slug = decodeURIComponent(recipeMatch[1]);
+      if (!isValidSlug(slug)) {
+        res.statusCode = 400;
+        res.end("Invalid recipe id");
+        return;
+      }
+      try {
+        const parsed = JSON.parse((await readBody(req)) || "{}");
+        const recipe = store.updateRecipe(slug, parsed);
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ ok: true, recipe }));
+      } catch (err) {
+        res.statusCode = 500;
+        res.end(err instanceof Error ? err.message : "Failed to update recipe");
+      }
+      return;
+    }
 
-    const pathname = rawUrl.split("?")[0].slice("/library/".length);
+    if (!pathname.startsWith("/library/")) return next();
+
+    const rel = pathname.slice("/library/".length);
     let decoded: string;
     try {
-      decoded = decodeURIComponent(pathname);
+      decoded = decodeURIComponent(rel);
     } catch {
       res.statusCode = 400;
       res.end("Bad path");
       return;
     }
 
+    // Never expose .git or dotfiles.
+    if (decoded.split("/").some((segment) => segment.startsWith("."))) {
+      res.statusCode = 404;
+      res.end("Not found");
+      return;
+    }
+
     const fullPath = path.resolve(rootDir, decoded);
-    if (!fullPath.startsWith(rootDir + path.sep) && fullPath !== rootDir) {
+    if (!fullPath.startsWith(rootDir + path.sep)) {
       res.statusCode = 403;
       res.end("Forbidden");
       return;

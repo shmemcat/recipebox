@@ -5,9 +5,9 @@ import {
   Check,
   Clock,
   ExternalLink,
-  FileText,
   Flame,
   Heart,
+  Printer,
   RotateCcw,
   Users,
   X
@@ -16,7 +16,7 @@ import type { RecipeDetail } from "../types";
 import { formatDuration, formatQuantity, formatServings, formatUnit } from "../lib/format";
 import { cookbookAssetUrl } from "../lib/library";
 import { useWakeLock } from "../lib/useWakeLock";
-import { OriginalModal } from "./OriginalModal";
+import { RecipePdfModal } from "./RecipePdfModal";
 
 interface RecipeDetailViewProps {
   recipe: RecipeDetail;
@@ -45,7 +45,7 @@ export function RecipeDetailView({
   const [scale, setScale] = useState(1);
   const [cookMode, setCookMode] = useState(false);
   const [activeStep, setActiveStep] = useState<number | null>(null);
-  const [showOriginal, setShowOriginal] = useState(false);
+  const [showPdf, setShowPdf] = useState(false);
   const [checked, setChecked] = useState<Record<string, boolean>>(() => {
     try {
       const raw = localStorage.getItem(storageKey);
@@ -151,21 +151,19 @@ export function RecipeDetailView({
             </a>
           )}
 
-          {recipe.source_file && (
-            <button
-              type="button"
-              onClick={() => setShowOriginal(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors hover:opacity-85"
-              style={{
-                borderColor: "var(--border-strong)",
-                backgroundColor: "var(--surface)",
-                color: "var(--text)"
-              }}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              View Original
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowPdf(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors hover:opacity-85"
+            style={{
+              borderColor: "var(--border-strong)",
+              backgroundColor: "var(--surface)",
+              color: "var(--text)"
+            }}
+          >
+            <Printer className="h-3.5 w-3.5" />
+            PDF / Print
+          </button>
 
           <button
             type="button"
@@ -373,16 +371,6 @@ export function RecipeDetailView({
               ))}
             </div>
           </div>
-          {recipe.source_file && (
-            <button
-              type="button"
-              onClick={() => setShowOriginal(true)}
-              className="shrink-0 self-start rounded-full border px-3 py-1 text-xs font-medium sm:self-center"
-              style={{ borderColor: "var(--warning-border)" }}
-            >
-              Inspect Original
-            </button>
-          )}
         </div>
       )}
 
@@ -617,7 +605,15 @@ export function RecipeDetailView({
         </section>
       </div>
 
-      {showOriginal && <OriginalModal recipe={recipe} onClose={() => setShowOriginal(false)} />}
+      {showPdf && (
+        <RecipePdfModal
+          recipe={recipe}
+          effectiveTags={effectiveTags}
+          scale={scale}
+          imageUrl={imageUrl}
+          onClose={() => setShowPdf(false)}
+        />
+      )}
     </article>
   );
 }
